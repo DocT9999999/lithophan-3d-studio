@@ -1,0 +1,1519 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="author" content="Dr. Tobias Murthum" />
+  <title>Lithophan 3D Studio v2.6.6</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter Font -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Three.js & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; padding: 0; font-family: 'Inter', system-ui, sans-serif; background: #070b14; color: #f1f5f9; overflow-x: hidden; }
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      height: 6px; border-radius: 999px; background: #1e293b; outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 18px; height: 18px; border-radius: 999px;
+      background: #f59e0b; border: 2px solid #0f172a; cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 18px; height: 18px; border-radius: 999px;
+      background: #f59e0b; border: 2px solid #0f172a; cursor: pointer;
+    }
+    #viewerContainer canvas { display: block; width: 100% !important; height: 100% !important; touch-action: none; }
+    .tab-btn.active { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.65); color: #fcd34d; }
+    .shape-btn.active, .mode-btn.active { background: rgba(245, 158, 11, 0.2); border-color: #f59e0b; color: #fde68a; }
+    .light-btn.active { background: #f59e0b; color: #0f172a; font-weight: 700; }
+    .lang-btn.active { background: #f59e0b; color: #0f172a; font-weight: 700; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#070b14] text-slate-100">
+
+  <!-- Kopfzeile -->
+  <header class="sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 bg-[#0b1120]/95 backdrop-blur border-b border-slate-800/80">
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 font-extrabold flex items-center justify-center shrink-0 shadow">L</div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <h1 class="text-sm sm:text-base font-bold truncate">Lithophan 3D Studio</h1>
+          <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">v2.6.6</span>
+        </div>
+        <p id="bedStatusText" class="text-[11px] text-slate-400 truncate">Druckbett: 180 × 180 × 180 mm</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btnExportLitho" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow transition active:scale-95">↓ Lithophan STL</button>
+      <button id="btnExportBase" class="hidden px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 font-semibold text-xs transition active:scale-95">↓ Sockel STL</button>
+    </div>
+  </header>
+
+  <!-- Hauptbereich -->
+  <main class="flex-1 flex flex-col lg:flex-row min-h-0">
+
+    <!-- 3D Vorschau -->
+    <section class="relative w-full lg:flex-1 h-[44vh] sm:h-[50vh] lg:h-[calc(100vh-58px)] bg-[#050811] border-b lg:border-b-0 lg:border-r border-slate-800/80">
+      <div id="viewerContainer" class="w-full h-full"></div>
+
+      <!-- Status-Chips oben -->
+      <div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span id="statTris" class="px-2 py-1 rounded-lg bg-slate-900/85 border border-slate-700/80 text-[11px] font-semibold text-slate-200 backdrop-blur">0 Dreiecke</span>
+          <span id="statSegs" class="px-2 py-1 rounded-lg bg-slate-900/85 border border-slate-700/80 text-[11px] font-semibold text-amber-300 backdrop-blur">0×0 Seg.</span>
+        </div>
+        <button id="btnResetCam" class="pointer-events-auto px-2.5 py-1 rounded-lg bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-medium text-slate-200 backdrop-blur">Kamera Reset</button>
+      </div>
+
+      <!-- Warnbanner Druckbett -->
+      <div id="bedWarningBanner" class="hidden absolute top-11 left-2.5 right-2.5 px-3 py-1.5 rounded-lg bg-red-500/20 border border-red-500/60 text-red-200 text-xs font-medium backdrop-blur pointer-events-none">
+        Modell überschreitet das eingestellte Druckbett!
+      </div>
+
+      <!-- Lichtmodus unten -->
+      <div class="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1 p-1 rounded-xl bg-slate-900/90 border border-slate-700/80 backdrop-blur shadow-lg">
+        <button data-light="warm" class="light-btn active px-3 py-1.5 rounded-lg text-xs text-slate-200 transition">Warm</button>
+        <button data-light="cold" class="light-btn px-3 py-1.5 rounded-lg text-xs text-slate-200 transition">Kalt</button>
+        <button data-light="raw" class="light-btn px-3 py-1.5 rounded-lg text-xs text-slate-200 transition">Rohmodell</button>
+      </div>
+    </section>
+
+    <!-- Steuerungs-Sidebar -->
+    <aside class="w-full lg:w-[400px] xl:w-[430px] lg:h-[calc(100vh-58px)] lg:overflow-y-auto bg-[#0b1120] flex flex-col">
+      <!-- Tabs -->
+      <div class="grid grid-cols-3 gap-1.5 p-2.5 border-b border-slate-800/80 bg-[#0b1120] sticky top-0 z-20">
+        <button data-tab="tabImage" class="tab-btn active px-2 py-2 rounded-xl border border-slate-800 text-xs font-semibold text-slate-300 transition">1. Motiv</button>
+        <button data-tab="tabShape" class="tab-btn px-2 py-2 rounded-xl border border-slate-800 text-xs font-semibold text-slate-300 transition">2. Form & Maße</button>
+        <button data-tab="tabPrompt" class="tab-btn px-2 py-2 rounded-xl border border-slate-800 text-xs font-semibold text-slate-300 transition">3. Prompt & Bett</button>
+      </div>
+
+      <!-- Tab 1: Motiv -->
+      <div id="tabImage" class="tab-panel p-3 space-y-3">
+        <div class="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Bild laden</h2>
+            <button id="btnLoadDemo" class="text-xs font-semibold text-amber-400 hover:text-amber-300">Demobild laden</button>
+          </div>
+          <label class="flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed border-slate-700 hover:border-amber-500/60 bg-slate-950/60 cursor-pointer transition">
+            <span class="text-xs font-semibold text-slate-200">Foto auswählen (JPG, PNG, WebP)</span>
+            <span class="text-[11px] text-slate-400">Höhe passt sich automatisch an</span>
+            <input id="imageInput" type="file" accept="image/*" class="hidden" />
+          </label>
+        </div>
+
+        <div class="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Bildanpassung</h2>
+            <button id="btnResetTransform" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300">Zoom/Versatz zurücksetzen</button>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs text-slate-300">Einpassung</span>
+            <div class="flex gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+              <button data-fit="cover" class="mode-btn active px-2.5 py-1 rounded text-[11px] font-semibold">Füllen</button>
+              <button data-fit="contain" class="mode-btn px-2.5 py-1 rounded text-[11px] font-semibold">Einpassen</button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Hintergrund-Helligkeit</span><span id="valBgTone" class="text-amber-400 font-semibold">1.00</span></div>
+            <input id="paramBgTone" type="range" min="0" max="1" step="0.05" value="1.00" class="w-full" />
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Zoom</span><span id="valZoom" class="text-amber-400 font-semibold">100 %</span></div>
+            <input id="paramZoom" type="range" min="0.2" max="3" step="0.05" value="1" class="w-full" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span>X-Versatz</span><span id="valPanX" class="text-amber-400 font-semibold">0.00</span></div>
+              <input id="paramPanX" type="range" min="-1" max="1" step="0.02" value="0" class="w-full" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span>Y-Versatz</span><span id="valPanY" class="text-amber-400 font-semibold">0.00</span></div>
+              <input id="paramPanY" type="range" min="-1" max="1" step="0.02" value="0" class="w-full" />
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Kontrast</span><span id="valContrast" class="text-amber-400 font-semibold">1.15</span></div>
+            <input id="paramContrast" type="range" min="0.5" max="2.5" step="0.05" value="1.15" class="w-full" />
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs"><span>Gamma</span><span id="valGamma" class="text-amber-400 font-semibold">0.85</span></div>
+            <input id="paramGamma" type="range" min="0.4" max="2.2" step="0.05" value="0.85" class="w-full" />
+          </div>
+
+          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
+            <input id="paramInvert" type="checkbox" class="accent-amber-500 w-4 h-4" />
+            <span>Helligkeit invertieren (Negativ)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Tab 2: Form & Maße -->
+      <div id="tabShape" class="tab-panel hidden p-3 space-y-3">
+        <div class="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-2.5">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Form wählen</h2>
+          <div class="grid grid-cols-2 gap-2">
+            <button data-shape="card" class="shape-btn active px-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950/70 text-xs font-semibold">Grußkarte + Sockel</button>
+            <button data-shape="curved" class="shape-btn px-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950/70 text-xs font-semibold">Gebogen (Bogen)</button>
+            <button data-shape="cylinder" class="shape-btn px-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950/70 text-xs font-semibold">Zylinder</button>
+            <button data-shape="wave" class="shape-btn px-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950/70 text-xs font-semibold">Welle</button>
+            <button data-shape="heart" class="shape-btn px-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950/70 text-xs font-semibold">Herz</button>
+            <button data-shape="testcube" class="shape-btn px-3 py-2.5 rounded-xl border border-slate-700 bg-slate-950/70 text-xs font-semibold">Testwürfel</button>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Maße & Wandstärke (mm)</h2>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span id="lblWidth">Breite</span><span id="valWidth" class="text-amber-400 font-semibold">120</span></div>
+              <input id="paramWidth" type="range" min="40" max="240" step="2" value="120" class="w-full" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span>Höhe</span><span id="valHeight" class="text-amber-400 font-semibold">90</span></div>
+              <input id="paramHeight" type="range" min="40" max="240" step="2" value="90" class="w-full" />
+            </div>
+          </div>
+
+          <div id="rowArcAngle" class="hidden space-y-1">
+            <div class="flex justify-between text-xs"><span>Bogenwinkel (°)</span><span id="valArc" class="text-amber-400 font-semibold">120</span></div>
+            <input id="paramArc" type="range" min="30" max="180" step="5" value="120" class="w-full" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span>Min. Dicke</span><span id="valMinT" class="text-amber-400 font-semibold">0.8</span></div>
+              <input id="paramMinT" type="range" min="0.4" max="2.5" step="0.1" value="0.8" class="w-full" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span>Max. Dicke</span><span id="valMaxT" class="text-amber-400 font-semibold">3.0</span></div>
+              <input id="paramMaxT" type="range" min="1.5" max="5.0" step="0.1" value="3.0" class="w-full" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span>Rahmen</span><span id="valBorder" class="text-amber-400 font-semibold">3.0</span></div>
+              <input id="paramBorder" type="range" min="0" max="10" step="0.5" value="3.0" class="w-full" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span>Auflösung</span><span id="valRes" class="text-amber-400 font-semibold">Mittel</span></div>
+              <input id="paramRes" type="range" min="1" max="3" step="1" value="2" class="w-full" />
+            </div>
+          </div>
+        </div>
+
+        <div id="panelBase" class="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Sockel & Boden</h2>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button data-base="none" class="mode-btn px-2 py-2 rounded-xl border border-slate-700 bg-slate-950/70 text-[11px] font-semibold">Ohne</button>
+            <button data-base="solid" class="mode-btn active px-2 py-2 rounded-xl border border-slate-700 bg-slate-950/70 text-[11px] font-semibold">Massiv</button>
+            <button data-base="feet" class="mode-btn px-2 py-2 rounded-xl border border-slate-700 bg-slate-950/70 text-[11px] font-semibold">Füßchen</button>
+          </div>
+
+          <div id="baseControlsWrap" class="space-y-3">
+            <div id="rowFeetCount" class="hidden space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-slate-300">Anzahl Füßchen</span>
+                <div class="flex gap-1">
+                  <button data-feet="2" class="feet-btn px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-950 text-xs font-semibold">2</button>
+                  <button data-feet="3" class="feet-btn active px-2.5 py-1 rounded-lg border border-amber-500 bg-amber-500/20 text-amber-200 text-xs font-semibold">3</button>
+                  <button data-feet="4" class="feet-btn px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-950 text-xs font-semibold">4</button>
+                </div>
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs"><span>Fußbreite (mm)</span><span id="valFootW" class="text-amber-400 font-semibold">24</span></div>
+                <input id="paramFootW" type="range" min="10" max="60" step="2" value="24" class="w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs items-baseline">
+                  <span>Bodenstärke Füßchen</span>
+                  <span class="text-right whitespace-nowrap"><span id="valFootH" class="text-amber-400 font-semibold">8.0</span> <span id="valFootTotal" class="text-[10px] text-slate-400">(Σ 14.0)</span></span>
+                </div>
+                <input id="paramFootH" type="range" min="4" max="20" step="0.5" value="8.0" class="w-full" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div id="rowBaseH" class="space-y-1">
+                <div class="flex justify-between text-xs items-baseline gap-1">
+                  <span>Bodenstärke</span>
+                  <span class="text-right whitespace-nowrap"><span id="valBaseH" class="text-amber-400 font-semibold">8.0</span> <span id="valBaseTotal" class="text-[10px] text-slate-400">(Σ 14.0)</span></span>
+                </div>
+                <input id="paramBaseH" type="range" min="4" max="20" step="0.5" value="8.0" class="w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs"><span>Toleranz</span><span id="valClearance" class="text-amber-400 font-semibold">0.30</span></div>
+                <input id="paramClearance" type="range" min="0.1" max="1.0" step="0.05" value="0.30" class="w-full" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs"><span>Randdicke Nut</span><span id="valRimT" class="text-amber-400 font-semibold">2.5</span></div>
+                <input id="paramRimT" type="range" min="1.5" max="8.0" step="0.5" value="2.5" class="w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs"><span>Nuttiefe (mm)</span><span id="valSlotDepth" class="text-amber-400 font-semibold">6.0</span></div>
+                <input id="paramSlotDepth" type="range" min="2.0" max="12.0" step="0.5" value="6.0" class="w-full" />
+              </div>
+            </div>
+
+            <div class="space-y-1 pt-2 border-t border-slate-800/80">
+              <div class="flex justify-between text-xs"><span>Explosionsansicht (Abstand)</span><span id="valExplode" class="text-amber-400 font-semibold">0 mm</span></div>
+              <input id="paramExplode" type="range" min="0" max="40" step="1" value="0" class="w-full" />
+            </div>
+          </div>
+
+          <div id="rowInnerBrimContainer" class="hidden space-y-2 pt-1">
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input id="paramInnerBrim" type="checkbox" class="accent-amber-500 w-4 h-4" />
+              <span>Innenrand (Brim) für bessere Haftung</span>
+            </label>
+            <div id="rowInnerBrimW" class="hidden space-y-1">
+              <div class="flex justify-between text-xs"><span>Innenrand-Breite</span><span id="valInnerBrimW" class="text-amber-400 font-semibold">4.0</span></div>
+              <input id="paramInnerBrimW" type="range" min="1.0" max="12.0" step="0.5" value="4.0" class="w-full" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Prompt & Bett -->
+      <div id="tabPrompt" class="tab-panel hidden p-3 space-y-3">
+        <div class="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Druckbett-Vorschau</h2>
+          <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+            <input id="paramShowBed" type="checkbox" checked class="accent-amber-500 w-4 h-4" />
+            <span>Druckbett anzeigen</span>
+          </label>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span>Bett Breite</span><span id="valBedW" class="text-amber-400 font-semibold">180</span></div>
+              <input id="paramBedW" type="range" min="100" max="350" step="10" value="180" class="w-full" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs"><span>Bett Tiefe</span><span id="valBedD" class="text-amber-400 font-semibold">180</span></div>
+              <input id="paramBedD" type="range" min="100" max="350" step="10" value="180" class="w-full" />
+            </div>
+            <div class="space-y-1 col-span-2">
+              <div class="flex justify-between text-xs"><span>Max. Druckhöhe (Z)</span><span id="valBedH" class="text-amber-400 font-semibold">180 mm</span></div>
+              <input id="paramBedH" type="range" min="100" max="400" step="5" value="180" class="w-full" />
+            </div>
+          </div>
+          <div id="bedWarningBox" class="hidden p-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-200 leading-snug"></div>
+        </div>
+
+        <div class="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">KI-Bild-Prompt</h2>
+            <div class="flex items-center gap-1.5">
+              <div class="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+                <button id="btnPromptDE" data-lang="de" class="lang-btn active px-2 py-0.5 rounded text-[11px] text-slate-300">DE</button>
+                <button id="btnPromptEN" data-lang="en" class="lang-btn px-2 py-0.5 rounded text-[11px] text-slate-300">EN</button>
+              </div>
+              <button id="btnCopyPrompt" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 text-xs font-semibold">Kopieren</button>
+            </div>
+          </div>
+          <textarea id="aiPromptText" rows="6" readonly class="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 leading-relaxed resize-y focus:outline-none"></textarea>
+        </div>
+
+        <div class="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 text-xs text-slate-400 leading-relaxed">
+          <strong class="text-slate-200 block mb-1">Tipp für Downloads am Handy</strong>
+          Wenn eine eingebettete Vorschau-App Datei-Downloads blockiert, speichere diese HTML-Datei lokal und öffne sie direkt in Chrome oder Safari.
+        </div>
+      </div>
+
+      <!-- Urheber-Hinweis -->
+      <div class="mt-auto p-3 border-t border-slate-800/80 text-center text-[11px] text-slate-500">
+        © 2026 Dr. Tobias Murthum · Lithophan 3D Studio v2.6.6
+      </div>
+    </aside>
+  </main>
+
+  <!-- Toast Benachrichtigung -->
+  <div id="toastBox" class="fixed bottom-4 right-4 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 border border-amber-500/60 text-amber-200 text-xs font-semibold shadow-2xl"></div>
+
+  <script>
+    // ---------- GLOBAL STATE ----------
+    const state = {
+      shape: 'card',
+      width: 120,
+      height: 90,
+      arcAngle: 120,
+      minT: 0.8,
+      maxT: 3.0,
+      border: 3.0,
+      res: 2,
+      baseMode: 'solid',
+      feetCount: 3,
+      footWidth: 24,
+      footH: 8.0,
+      baseH: 8.0,
+      clearance: 0.30,
+      rimT: 2.5,
+      slotDepth: 6.0,
+      innerBrim: false,
+      innerBrimW: 4.0,
+      explodeY: 0,
+      fitMode: 'cover',
+      zoom: 1.0,
+      panX: 0,
+      panY: 0,
+      bgTone: 1.0,
+      contrast: 1.15,
+      gamma: 0.85,
+      invert: false,
+      lightMode: 'warm',
+      showBed: true,
+      bedW: 180,
+      bedD: 180,
+      bedH: 180,
+      promptLang: 'de'
+    };
+
+    let lumW = 280, lumH = 200;
+    let rawLumData = null;
+    let rawAlphaData = null;
+    let lumData = null;
+    let loadedImage = null;
+
+    let scene, camera, renderer, controls;
+    let lithoMesh = null, brimMesh = null, baseGroup = null, bedGroup = null, backLight = null, dirLight = null, ambLight = null;
+    let cachedHeart = { key: '', pts: null };
+    let cachedArcTable = { key: '', table: null };
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const clamp01 = (v) => clamp(v, 0, 1);
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      if (!box) return;
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => box.classList.add('hidden'), 2600);
+    }
+
+    function updateBaseTotalLabels() {
+      const footTotal = (state.footH + state.slotDepth).toFixed(1);
+      const baseTotal = (state.baseH + state.slotDepth).toFixed(1);
+      const ftEl = document.getElementById('valFootTotal');
+      const btEl = document.getElementById('valBaseTotal');
+      if (ftEl) ftEl.textContent = `(Σ ${footTotal})`;
+      if (btEl) btEl.textContent = `(Σ ${baseTotal})`;
+    }
+
+    // ---------- DEMOBILD (Vollmond, Berge, See) ----------
+    function generateDefaultLuminance() {
+      lumW = 280; lumH = 200;
+      const c = document.createElement('canvas');
+      c.width = lumW; c.height = lumH;
+      const ctx = c.getContext('2d');
+
+      const sky = ctx.createLinearGradient(0, 0, 0, lumH * 0.72);
+      sky.addColorStop(0, '#0b1020');
+      sky.addColorStop(0.55, '#1e2b47');
+      sky.addColorStop(1, '#5c7394');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, lumW, lumH);
+
+      ctx.fillStyle = '#ffffff';
+      for (let i = 0; i < 65; i++) {
+        const sx = ((i * 73 + 19) % 276) + 2;
+        const sy = ((i * 41 + 11) % 105) + 4;
+        const sr = (i % 5 === 0) ? 1.5 : 0.85;
+        ctx.globalAlpha = 0.45 + (i % 4) * 0.18;
+        ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      const mx = lumW * 0.62, my = lumH * 0.28;
+      const halo = ctx.createRadialGradient(mx, my, 12, mx, my, 64);
+      halo.addColorStop(0, 'rgba(255,255,255,0.95)');
+      halo.addColorStop(0.35, 'rgba(235,240,255,0.55)');
+      halo.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(mx, my, 64, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(mx, my, 24, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = '#334155';
+      ctx.beginPath(); ctx.moveTo(0, lumH * 0.72);
+      ctx.lineTo(lumW * 0.18, lumH * 0.46); ctx.lineTo(lumW * 0.36, lumH * 0.62);
+      ctx.lineTo(lumW * 0.56, lumH * 0.41); ctx.lineTo(lumW * 0.78, lumH * 0.58);
+      ctx.lineTo(lumW, lumH * 0.45); ctx.lineTo(lumW, lumH * 0.72); ctx.closePath(); ctx.fill();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.moveTo(0, lumH * 0.74);
+      ctx.lineTo(lumW * 0.12, lumH * 0.58); ctx.lineTo(lumW * 0.30, lumH * 0.70);
+      ctx.lineTo(lumW * 0.48, lumH * 0.62); ctx.lineTo(lumW * 0.72, lumH * 0.71);
+      ctx.lineTo(lumW * 0.88, lumH * 0.54); ctx.lineTo(lumW, lumH * 0.74); ctx.closePath(); ctx.fill();
+
+      const lake = ctx.createLinearGradient(0, lumH * 0.72, 0, lumH);
+      lake.addColorStop(0, '#475569'); lake.addColorStop(1, '#090d16');
+      ctx.fillStyle = lake;
+      ctx.fillRect(0, lumH * 0.72, lumW, lumH * 0.28);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      for (let r = 0; r < 10; r++) {
+        const ry = lumH * 0.74 + r * 5.2;
+        const rw = Math.max(6, 36 - r * 2.8);
+        ctx.globalAlpha = 0.85 - r * 0.07;
+        ctx.fillRect(mx - rw / 2 + Math.sin(r * 1.7) * 3, ry, rw, 2.6);
+      }
+      ctx.globalAlpha = 1;
+
+      const pixels = ctx.getImageData(0, 0, lumW, lumH).data;
+      rawLumData = new Float32Array(lumW * lumH);
+      rawAlphaData = new Float32Array(lumW * lumH);
+      lumData = new Float32Array(lumW * lumH);
+      for (let i = 0; i < lumW * lumH; i++) {
+        const r = pixels[i * 4] / 255;
+        const g = pixels[i * 4 + 1] / 255;
+        const b = pixels[i * 4 + 2] / 255;
+        rawLumData[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+        rawAlphaData[i] = 1.0;
+      }
+      applyAdjustmentsToBuffer();
+    }
+
+    function extractImageLuminance(img) {
+      const maxDim = 420;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      lumW = Math.max(64, Math.round(img.width * scale));
+      lumH = Math.max(64, Math.round(img.height * scale));
+      const c = document.createElement('canvas');
+      c.width = lumW; c.height = lumH;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, lumW, lumH);
+      const pixels = ctx.getImageData(0, 0, lumW, lumH).data;
+      rawLumData = new Float32Array(lumW * lumH);
+      rawAlphaData = new Float32Array(lumW * lumH);
+      lumData = new Float32Array(lumW * lumH);
+      for (let i = 0; i < lumW * lumH; i++) {
+        const r = pixels[i * 4] / 255;
+        const g = pixels[i * 4 + 1] / 255;
+        const b = pixels[i * 4 + 2] / 255;
+        rawLumData[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+        rawAlphaData[i] = pixels[i * 4 + 3] / 255;
+      }
+      applyAdjustmentsToBuffer();
+    }
+
+    function applyAdjustmentsToBuffer() {
+      if (!rawLumData) return;
+      for (let i = 0; i < rawLumData.length; i++) {
+        const a = rawAlphaData[i];
+        let v = rawLumData[i] * a + state.bgTone * (1 - a);
+        v = (v - 0.5) * state.contrast + 0.5;
+        v = clamp01(v);
+        v = Math.pow(v, 1 / Math.max(0.1, state.gamma));
+        if (state.invert) v = 1 - v;
+        lumData[i] = clamp01(v);
+      }
+    }
+
+    function sampleLuminance(u, v) {
+      if (!lumData) return 0.5;
+      const imgAspect = lumW / lumH;
+      const isClosed = (state.shape === 'cylinder' || state.shape === 'wave' || state.shape === 'heart');
+      const outW = Math.max(1, getContourLength(state.shape) - (isClosed ? 0 : state.border * 2));
+      const outH = Math.max(1, state.height - state.border * 2);
+      const outAspect = outW / outH;
+
+      let sx = u - 0.5;
+      let sy = (1 - v) - 0.5;
+
+      if (state.fitMode === 'cover') {
+        if (imgAspect > outAspect) sx *= outAspect / imgAspect;
+        else sy *= imgAspect / outAspect;
+      } else {
+        if (imgAspect > outAspect) sy *= outAspect / imgAspect;
+        else sx *= imgAspect / outAspect;
+      }
+
+      sx = sx / state.zoom + 0.5 - state.panX * 0.5;
+      sy = sy / state.zoom + 0.5 + state.panY * 0.5;
+
+      if (sx < 0 || sx > 1 || sy < 0 || sy > 1) return state.bgTone;
+
+      const fx = sx * (lumW - 1);
+      const fy = sy * (lumH - 1);
+      const x0 = Math.floor(fx), y0 = Math.floor(fy);
+      const x1 = Math.min(lumW - 1, x0 + 1), y1 = Math.min(lumH - 1, y0 + 1);
+      const tx = fx - x0, ty = fy - y0;
+      const v00 = lumData[y0 * lumW + x0];
+      const v10 = lumData[y0 * lumW + x1];
+      const v01 = lumData[y1 * lumW + x0];
+      const v11 = lumData[y1 * lumW + x1];
+      return (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+    }
+
+    function getThicknessAt(u, v) {
+      if (state.shape === 'testcube') return state.maxT;
+      const isClosed = (state.shape === 'cylinder' || state.shape === 'wave' || state.shape === 'heart');
+      const L = getContourLength(state.shape);
+      const bx = isClosed ? 0 : state.border / Math.max(1, L);
+      const by = state.border / Math.max(1, state.height);
+      if (u < bx || u > 1 - bx || v < by || v > 1 - by) return state.maxT;
+      const su = isClosed ? u : (u - bx) / Math.max(0.01, 1 - 2 * bx);
+      const lum = sampleLuminance(su, (v - by) / Math.max(0.01, 1 - 2 * by));
+      return state.minT + (1 - lum) * (state.maxT - state.minT);
+    }
+
+    function pushLithoColor(colors, thick) {
+      const denom = Math.max(0.05, state.maxT - state.minT);
+      const norm = clamp01(1 - (thick - state.minT) / denom);
+      if (state.lightMode === 'warm') {
+        const b = 0.08 + norm * 0.92;
+        colors.push(b * 1.0, b * 0.86, b * 0.62);
+      } else if (state.lightMode === 'cold') {
+        const b = 0.09 + norm * 0.91;
+        colors.push(b * 0.88, b * 0.94, b * 1.0);
+      } else {
+        colors.push(0.82, 0.84, 0.86);
+      }
+    }
+
+    // ---------- HERZ-KONTUR (v2.4.8 Glättung + X/Z-Zentrierung) ----------
+    function getSmoothedHeartContour(targetWidth) {
+      const key = `${targetWidth.toFixed(1)}`;
+      if (cachedHeart.key === key && cachedHeart.pts) return cachedHeart.pts;
+
+      const N = 512;
+      let pts = [];
+      for (let i = 0; i < N; i++) {
+        const t = (i / N) * Math.PI * 2;
+        const x = 16 * Math.pow(Math.sin(t), 3);
+        const z = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        pts.push({ x, z });
+      }
+
+      const passes = 36, win = 8;
+      for (let p = 0; p < passes; p++) {
+        const next = [];
+        for (let i = 0; i < N; i++) {
+          let sx = 0, sz = 0;
+          for (let k = -win; k <= win; k++) {
+            const q = pts[(i + k + N) % N];
+            sx += q.x; sz += q.z;
+          }
+          next.push({ x: sx / (2 * win + 1), z: sz / (2 * win + 1) });
+        }
+        pts = next;
+      }
+
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+        if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+      }
+      const scale = targetWidth / Math.max(1e-5, maxX - minX);
+      const midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2;
+      pts = pts.map(p => ({ x: (p.x - midX) * scale, z: (p.z - midZ) * scale }));
+      pts.reverse();
+
+      const out = [];
+      for (let i = 0; i < N; i++) {
+        const prev = pts[(i - 1 + N) % N];
+        const next = pts[(i + 1) % N];
+        const tx = next.x - prev.x, tz = next.z - prev.z;
+        const len = Math.hypot(tx, tz) || 1;
+        out.push({ x: pts[i].x, z: pts[i].z, nx: -tz / len, nz: tx / len });
+      }
+      cachedHeart = { key, pts: out };
+      return out;
+    }
+
+    function getProfilePoint(t, shape) {
+      if (shape === 'curved') {
+        const rad = THREE.MathUtils.degToRad(state.arcAngle);
+        const R = state.width / Math.max(0.05, rad);
+        const a = (t / (Math.PI * 2) - 0.5) * rad;
+        const x = Math.sin(a) * R;
+        const z = (Math.cos(a) - Math.cos(rad / 2)) * R;
+        return { x, z, nx: Math.sin(a), nz: Math.cos(a) };
+      }
+      if (shape === 'cylinder') {
+        const R = state.width / 2;
+        const a = t + Math.PI;
+        return { x: Math.sin(a) * R, z: Math.cos(a) * R, nx: Math.sin(a), nz: Math.cos(a) };
+      }
+      if (shape === 'wave') {
+        const R = state.width / 2;
+        const amp = R * 0.14;
+        const a = t + Math.PI;
+        const r = R + amp * Math.sin(t * 5);
+        const dr = amp * 5 * Math.cos(t * 5);
+        const dx = dr * Math.sin(a) + r * Math.cos(a);
+        const dz = dr * Math.cos(a) - r * Math.sin(a);
+        const len = Math.hypot(dx, dz) || 1;
+        return { x: Math.sin(a) * r, z: Math.cos(a) * r, nx: -dz / len, nz: dx / len };
+      }
+      if (shape === 'heart') {
+        const pts = getSmoothedHeartContour(state.width);
+        const N = pts.length;
+        const normT = (((t % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
+        const f = normT * N;
+        const i0 = Math.floor(f) % N, i1 = (i0 + 1) % N, alpha = f - Math.floor(f);
+        const p0 = pts[i0], p1 = pts[i1];
+        const nx = p0.nx * (1 - alpha) + p1.nx * alpha;
+        const nz = p0.nz * (1 - alpha) + p1.nz * alpha;
+        const nlen = Math.hypot(nx, nz) || 1;
+        return {
+          x: p0.x * (1 - alpha) + p1.x * alpha,
+          z: p0.z * (1 - alpha) + p1.z * alpha,
+          nx: nx / nlen, nz: nz / nlen
+        };
+      }
+      return { x: (t / (Math.PI * 2) - 0.5) * state.width, z: 0, nx: 0, nz: 1 };
+    }
+
+    function offsetProfilePoint(p, offset) {
+      return { x: p.x + p.nx * offset, z: p.z + p.nz * offset };
+    }
+
+    function buildArcLengthTable(shape) {
+      const key = `${shape}_${state.width.toFixed(1)}_${state.arcAngle}`;
+      if (cachedArcTable.key === key && cachedArcTable.table) return cachedArcTable.table;
+      const samples = 512;
+      const s = [0];
+      let total = 0;
+      let prev = getProfilePoint(0, shape);
+      for (let i = 1; i <= samples; i++) {
+        const t = (i / samples) * Math.PI * 2;
+        const cur = getProfilePoint(t, shape);
+        total += Math.hypot(cur.x - prev.x, cur.z - prev.z);
+        s.push(total);
+        prev = cur;
+      }
+      const table = { samples, s, total };
+      cachedArcTable = { key, table };
+      return table;
+    }
+
+    function arcLengthUtoT(u, shape) {
+      const tbl = buildArcLengthTable(shape);
+      const target = clamp01(u) * tbl.total;
+      let lo = 0, hi = tbl.samples;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (tbl.s[mid] < target) lo = mid + 1;
+        else hi = mid;
+      }
+      const i = Math.max(1, lo);
+      const f = (target - tbl.s[i - 1]) / Math.max(1e-6, tbl.s[i] - tbl.s[i - 1]);
+      return ((i - 1 + f) / tbl.samples) * Math.PI * 2;
+    }
+
+    function getContourLength(shape) {
+      if (shape === 'card' || shape === 'curved') return state.width;
+      if (shape === 'testcube') return state.width * 4;
+      return buildArcLengthTable(shape).total;
+    }
+
+    // ---------- GEOMETRIE-BUILDER ----------
+    function buildFlatGeometry(segU, segV) {
+      const pos = [], col = [], idx = [];
+      const w = state.width, h = state.height;
+      const stride = segU + 1;
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV;
+        const y = v * h;
+        for (let i = 0; i <= segU; i++) {
+          const u = i / segU;
+          const x = (u - 0.5) * w;
+          const t = getThicknessAt(u, v);
+          pos.push(x, y, t);
+          pushLithoColor(col, t);
+        }
+      }
+      const backStart = pos.length / 3;
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV;
+        const y = v * h;
+        for (let i = 0; i <= segU; i++) {
+          const u = i / segU;
+          const x = (u - 0.5) * w;
+          const t = getThicknessAt(u, v);
+          pos.push(x, y, 0);
+          pushLithoColor(col, t);
+        }
+      }
+      for (let j = 0; j < segV; j++) {
+        for (let i = 0; i < segU; i++) {
+          const a = j * stride + i, b = a + 1, c = (j + 1) * stride + i, d = c + 1;
+          idx.push(a, b, d, a, d, c);
+          const ba = backStart + a, bb = backStart + b, bc = backStart + c, bd = backStart + d;
+          idx.push(ba, bd, bb, ba, bc, bd);
+        }
+      }
+      for (let i = 0; i < segU; i++) {
+        const b0 = i, b1 = i + 1, bb0 = backStart + b0, bb1 = backStart + b1;
+        idx.push(b0, bb0, bb1, b0, bb1, b1);
+        const t0 = segV * stride + i, t1 = t0 + 1, tb0 = backStart + t0, tb1 = backStart + t1;
+        idx.push(t0, t1, tb1, t0, tb1, tb0);
+      }
+      for (let j = 0; j < segV; j++) {
+        const l0 = j * stride, l1 = (j + 1) * stride, bl0 = backStart + l0, bl1 = backStart + l1;
+        idx.push(l0, l1, bl1, l0, bl1, bl0);
+        const r0 = j * stride + segU, r1 = (j + 1) * stride + segU, br0 = backStart + r0, br1 = backStart + r1;
+        idx.push(r0, br0, br1, r0, br1, r1);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    }
+
+    function buildLanternGeometry(segU, segV, shape) {
+      const closed = (shape !== 'curved');
+      const pos = [], col = [], idx = [];
+      const stride = segU + 1;
+      const profilePts = [];
+      for (let i = 0; i <= segU; i++) {
+        const u = i / segU;
+        const t = closed && (i === 0 || i === segU) ? 0 : arcLengthUtoT(u, shape);
+        profilePts.push(getProfilePoint(t, shape));
+      }
+
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV;
+        const y = v * state.height;
+        for (let i = 0; i <= segU; i++) {
+          const u = i / segU;
+          const thick = getThicknessAt(u, v);
+          const p = offsetProfilePoint(profilePts[i], thick);
+          pos.push(p.x, y, p.z);
+          pushLithoColor(col, thick);
+        }
+      }
+      const backStart = pos.length / 3;
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV;
+        const y = v * state.height;
+        for (let i = 0; i <= segU; i++) {
+          const u = i / segU;
+          const thick = getThicknessAt(u, v);
+          pos.push(profilePts[i].x, y, profilePts[i].z);
+          pushLithoColor(col, thick);
+        }
+      }
+
+      for (let j = 0; j < segV; j++) {
+        for (let i = 0; i < segU; i++) {
+          const a = j * stride + i, b = a + 1, c = (j + 1) * stride + i, d = c + 1;
+          const ba = backStart + a, bb = backStart + b, bc = backStart + c, bd = backStart + d;
+          idx.push(a, b, d, a, d, c);
+          idx.push(ba, bd, bb, ba, bc, bd);
+        }
+      }
+      for (let i = 0; i < segU; i++) {
+        const b0 = i, b1 = i + 1, bb0 = backStart + b0, bb1 = backStart + b1;
+        const t0 = segV * stride + i, t1 = t0 + 1, tb0 = backStart + t0, tb1 = backStart + t1;
+        idx.push(b0, bb0, bb1, b0, bb1, b1);
+        idx.push(t0, t1, tb1, t0, tb1, tb0);
+      }
+      if (!closed) {
+        for (let j = 0; j < segV; j++) {
+          const l0 = j * stride, l1 = (j + 1) * stride, bl0 = backStart + l0, bl1 = backStart + l1;
+          idx.push(l0, l1, bl1, l0, bl1, bl0);
+          const r0 = j * stride + segU, r1 = (j + 1) * stride + segU, br0 = backStart + r0, br1 = backStart + r1;
+          idx.push(r0, br0, br1, r0, br1, r1);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    }
+
+    function buildTestCubeGeometry() {
+      const side = state.width, h = state.height, baseT = state.minT;
+      const segsPerSide = 48, segV = 40;
+      const totalU = segsPerSide * 4;
+      const stride = totalU + 1;
+      const pos = [], col = [], idx = [];
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV, y = v * h;
+        for (let i = 0; i <= totalU; i++) {
+          const sideIdx = Math.floor(i / segsPerSide) % 4;
+          const lu = (i % segsPerSide) / segsPerSide;
+          const step = Math.min(4, Math.floor(lu * 5));
+          const thick = baseT + (step * 0.2);
+          const half = side / 2;
+          let x = 0, z = 0, nx = 0, nz = 0;
+          if (sideIdx === 0) { x = -half + lu * side; z = half; nz = 1; }
+          else if (sideIdx === 1) { x = half; z = half - lu * side; nx = 1; }
+          else if (sideIdx === 2) { x = half - lu * side; z = -half; nz = -1; }
+          else { x = -half; z = -half + lu * side; nx = -1; }
+          pos.push(x + nx * thick, y, z + nz * thick);
+          pushLithoColor(col, thick);
+        }
+      }
+      const backStart = pos.length / 3;
+      for (let j = 0; j <= segV; j++) {
+        const v = j / segV, y = v * h;
+        for (let i = 0; i <= totalU; i++) {
+          const sideIdx = Math.floor(i / segsPerSide) % 4;
+          const lu = (i % segsPerSide) / segsPerSide;
+          const step = Math.min(4, Math.floor(lu * 5));
+          const thick = baseT + (step * 0.2);
+          const half = side / 2;
+          let x = 0, z = 0;
+          if (sideIdx === 0) { x = -half + lu * side; z = half; }
+          else if (sideIdx === 1) { x = half; z = half - lu * side; }
+          else if (sideIdx === 2) { x = half - lu * side; z = -half; }
+          else { x = -half; z = -half + lu * side; }
+          pos.push(x, y, z);
+          pushLithoColor(col, thick);
+        }
+      }
+      for (let j = 0; j < segV; j++) {
+        for (let i = 0; i < totalU; i++) {
+          const a = j * stride + i, b = a + 1, c = (j + 1) * stride + i, d = c + 1;
+          idx.push(a, b, d, a, d, c);
+          const ba = backStart + a, bb = backStart + b, bc = backStart + c, bd = backStart + d;
+          idx.push(ba, bd, bb, ba, bc, bd);
+        }
+      }
+      for (let i = 0; i < totalU; i++) {
+        const b0 = i, b1 = i + 1, bb0 = backStart + b0, bb1 = backStart + b1;
+        idx.push(b0, bb0, bb1, b0, bb1, b1);
+        const t0 = segV * stride + i, t1 = t0 + 1, tb0 = backStart + t0, tb1 = backStart + t1;
+        idx.push(t0, t1, tb1, t0, tb1, tb0);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    }
+
+    // 10-Punkt U-Kanal mit Sechseck-Bodenkappe (keine T-Junctions, korrekte Endkappen-Ausrichtung)
+    function buildCurvedUChannel(uStart, uEnd, segs, shape, closeEnds) {
+      const clr = state.clearance, rim = state.rimT;
+      const baseFloor = (state.baseMode === 'feet') ? state.footH : state.baseH;
+      const slotDepth = state.slotDepth; // einstellbare Nuttiefe
+      const slotF = state.maxT + clr;
+      const slotB = -clr;
+      const outF = slotF + rim;
+      const outB = slotB - rim;
+      const topH = baseFloor + slotDepth;
+      const pos = [], idx = [];
+
+      for (let i = 0; i <= segs; i++) {
+        const u = uStart + (uEnd - uStart) * (i / segs);
+        const closed = (shape !== 'curved' && shape !== 'card');
+        const t = (!closeEnds && closed && (i === 0 || i === segs)) ? 0 : arcLengthUtoT(u, shape);
+        const p = getProfilePoint(t, shape);
+        const pOutF = offsetProfilePoint(p, outF);
+        const pOutB = offsetProfilePoint(p, outB);
+        const pSlotF = offsetProfilePoint(p, slotF);
+        const pSlotB = offsetProfilePoint(p, slotB);
+
+        const ring = [
+          [pOutB.x, 0, pOutB.z],           // 0
+          [pOutF.x, 0, pOutF.z],           // 1
+          [pOutF.x, baseFloor, pOutF.z],   // 2
+          [pOutF.x, topH, pOutF.z],        // 3
+          [pSlotF.x, topH, pSlotF.z],      // 4
+          [pSlotF.x, baseFloor, pSlotF.z], // 5
+          [pSlotB.x, baseFloor, pSlotB.z], // 6
+          [pSlotB.x, topH, pSlotB.z],      // 7
+          [pOutB.x, topH, pOutB.z],        // 8
+          [pOutB.x, baseFloor, pOutB.z]    // 9
+        ];
+        for (const v of ring) pos.push(v[0], v[1], v[2]);
+      }
+
+      const ringN = 10;
+      for (let i = 0; i < segs; i++) {
+        const r0 = i * ringN, r1 = (i + 1) * ringN;
+        for (let k = 0; k < ringN; k++) {
+          const kn = (k + 1) % ringN;
+          idx.push(r0 + k, r1 + k, r1 + kn, r0 + k, r1 + kn, r0 + kn);
+        }
+      }
+
+      if (closeEnds) {
+        const addCap = (base, flip) => {
+          const tris = [
+            [0, 1, 2], [0, 2, 5], [0, 5, 6], [0, 6, 9],
+            [2, 3, 4], [2, 4, 5],
+            [6, 7, 8], [6, 8, 9]
+          ];
+          for (const [a, b, c] of tris) {
+            if (flip) idx.push(base + a, base + c, base + b);
+            else idx.push(base + a, base + b, base + c);
+          }
+        };
+        addCap(0, false);
+        addCap(segs * ringN, true);
+      }
+
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    }
+
+    // Innenrand (Brim) ausschließlich für 'card', 'curved' und 'wave' ohne Sockel (+0.3 mm Überlappung in die Wand)
+    function buildInnerBrimGeometry() {
+      const brimH = 0.8;
+      const brimW = state.innerBrimW;
+      const overlap = 0.3;
+      if (state.shape === 'card') {
+        const g = new THREE.BoxGeometry(state.width, brimH, brimW + overlap);
+        g.translate(0, brimH / 2, (-brimW + overlap) / 2);
+        return g;
+      }
+      if (state.shape === 'wave' || state.shape === 'curved') {
+        const isClosed = (state.shape === 'wave');
+        const segs = state.res === 1 ? 72 : (state.res === 2 ? 120 : 180);
+        const pos = [], idx = [];
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs;
+          const t = (isClosed && (i === 0 || i === segs)) ? 0 : arcLengthUtoT(u, state.shape);
+          const p = getProfilePoint(t, state.shape);
+          const pOut = offsetProfilePoint(p, overlap);
+          const pIn = offsetProfilePoint(p, -brimW);
+          pos.push(pOut.x, 0, pOut.z);     // 0 außen unten (in Wand überlappend)
+          pos.push(pOut.x, brimH, pOut.z); // 1 außen oben (in Wand überlappend)
+          pos.push(pIn.x, brimH, pIn.z);   // 2 innen oben
+          pos.push(pIn.x, 0, pIn.z);       // 3 innen unten
+        }
+        for (let i = 0; i < segs; i++) {
+          const r0 = i * 4, r1 = (i + 1) * 4;
+          for (let k = 0; k < 4; k++) {
+            const kn = (k + 1) % 4;
+            idx.push(r0 + k, r1 + k, r1 + kn, r0 + k, r1 + kn, r0 + kn);
+          }
+        }
+        if (!isClosed) {
+          // Endkappen für offenen Bogen
+          idx.push(0, 1, 2, 0, 2, 3);
+          const e = segs * 4;
+          idx.push(e + 0, e + 2, e + 1, e + 0, e + 3, e + 2);
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        return g;
+      }
+      return null;
+    }
+
+    function updateInnerBrimVisibility() {
+      const allowed = (state.baseMode === 'none') && (state.shape === 'card' || state.shape === 'curved' || state.shape === 'wave');
+      const container = document.getElementById('rowInnerBrimContainer');
+      if (container) container.classList.toggle('hidden', !allowed);
+      if (!allowed && state.innerBrim) {
+        state.innerBrim = false;
+        const cb = document.getElementById('paramInnerBrim');
+        if (cb) cb.checked = false;
+        document.getElementById('rowInnerBrimW').classList.add('hidden');
+      }
+    }
+
+    function getFootCenters(count, shape) {
+      if (shape === 'heart' && count === 3) return [0.18, 0.50, 0.82];
+      if (count === 2) return shape === 'card' || shape === 'curved' ? [0.22, 0.78] : [0.25, 0.75];
+      if (count === 3) return [0.167, 0.50, 0.833];
+      return [0.125, 0.375, 0.625, 0.875];
+    }
+
+    function rebuildBase() {
+      while (baseGroup.children.length) {
+        const ch = baseGroup.children.pop();
+        if (ch.geometry) ch.geometry.dispose();
+      }
+      if (state.baseMode === 'none' || state.shape === 'testcube') return;
+
+      const mat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55, metalness: 0.15 });
+      const closed = (state.shape === 'cylinder' || state.shape === 'wave' || state.shape === 'heart');
+      const totalL = getContourLength(state.shape);
+
+      if (state.baseMode === 'solid') {
+        const segs = state.res === 1 ? 72 : (state.res === 2 ? 120 : 180);
+        const geo = buildCurvedUChannel(0, 1, segs, state.shape, !closed);
+        baseGroup.add(new THREE.Mesh(geo, mat));
+      } else {
+        const centers = getFootCenters(state.feetCount, state.shape);
+        const du = clamp(state.footWidth / Math.max(1, totalL), 0.04, 0.35);
+        for (const c of centers) {
+          const u0 = clamp01(c - du / 2), u1 = clamp01(c + du / 2);
+          const geo = buildCurvedUChannel(u0, u1, 20, state.shape, true);
+          baseGroup.add(new THREE.Mesh(geo, mat));
+        }
+      }
+    }
+
+    function rebuildBed() {
+      while (bedGroup.children.length) {
+        const ch = bedGroup.children.pop();
+        if (ch.geometry) ch.geometry.dispose();
+      }
+      bedGroup.visible = state.showBed;
+      if (!state.showBed) return;
+      const grid = new THREE.GridHelper(Math.max(state.bedW, state.bedD), 18, 0x334155, 0x1e293b);
+      grid.position.y = -0.1;
+      bedGroup.add(grid);
+
+      const hw = state.bedW / 2, hd = state.bedD / 2;
+      const pts = [
+        new THREE.Vector3(-hw, 0, -hd), new THREE.Vector3(hw, 0, -hd),
+        new THREE.Vector3(hw, 0, hd), new THREE.Vector3(-hw, 0, hd),
+        new THREE.Vector3(-hw, 0, -hd)
+      ];
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      bedGroup.add(new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xf59e0b })));
+    }
+
+    function updateBedStatus() {
+      const el = document.getElementById('bedStatusText');
+      const warn = document.getElementById('bedWarningBanner');
+      const warnBox = document.getElementById('bedWarningBox');
+      if (!lithoMesh) {
+        el.textContent = `Druckbett: ${state.bedW} × ${state.bedD} × ${state.bedH} mm`;
+        return;
+      }
+      const box = new THREE.Box3().setFromObject(lithoMesh);
+      if (brimMesh) {
+        box.union(new THREE.Box3().setFromObject(brimMesh));
+      }
+      if (baseGroup && baseGroup.children.length) {
+        box.union(new THREE.Box3().setFromObject(baseGroup));
+      }
+      const sz = new THREE.Vector3();
+      box.getSize(sz);
+      const curFloor = (state.baseMode === 'feet') ? state.footH : state.baseH;
+      const totalH = state.height + ((state.baseMode !== 'none' && state.shape !== 'testcube') ? curFloor : 0);
+      const fitsXY = (sz.x <= state.bedW && sz.z <= state.bedD) || (sz.x <= state.bedD && sz.z <= state.bedW);
+      const fitsH = totalH <= state.bedH;
+      const msgs = [];
+      if (!fitsXY) msgs.push(`Grundfläche ${Math.round(sz.x)}×${Math.round(sz.z)} mm größer als ${state.bedW}×${state.bedD} mm`);
+      if (!fitsH) msgs.push(`Höhe ${Math.round(totalH)} mm überschreitet max. ${state.bedH} mm`);
+
+      if (msgs.length === 0) {
+        el.textContent = `✓ Passt auf ${state.bedW}×${state.bedD}×${state.bedH} mm (${Math.round(sz.x)}×${Math.round(sz.z)}×${Math.round(totalH)} mm)`;
+        el.className = 'text-[11px] text-emerald-400 truncate';
+        warn.classList.add('hidden');
+        if (warnBox) warnBox.classList.add('hidden');
+      } else {
+        el.textContent = `⚠ Zu groß für ${state.bedW}×${state.bedD}×${state.bedH} mm (${Math.round(sz.x)}×${Math.round(sz.z)}×${Math.round(totalH)} mm)`;
+        el.className = 'text-[11px] text-rose-400 font-semibold truncate';
+        warn.textContent = `⚠ ${msgs.join(' & ')} (Export trotzdem möglich)`;
+        warn.classList.remove('hidden');
+        if (warnBox) {
+          warnBox.textContent = `⚠ Hinweis: ${msgs.join(' & ')}. Du kannst die STL trotzdem exportieren oder Höhe/Breite vorher anpassen.`;
+          warnBox.classList.remove('hidden');
+        }
+      }
+    }
+
+    function rebuildScene() {
+      const segU = state.res === 1 ? 100 : (state.res === 2 ? 160 : 240);
+      const segV = Math.max(40, Math.round(segU * (state.height / Math.max(40, getContourLength(state.shape)))));
+
+      if (lithoMesh) {
+        scene.remove(lithoMesh);
+        lithoMesh.geometry.dispose();
+      }
+      let geo;
+      if (state.shape === 'card') geo = buildFlatGeometry(segU, segV);
+      else if (state.shape === 'testcube') geo = buildTestCubeGeometry();
+      else geo = buildLanternGeometry(segU, segV, state.shape);
+
+      const mat = getLithoMaterial();
+      lithoMesh = new THREE.Mesh(geo, mat);
+      const curFloor = (state.baseMode === 'feet') ? state.footH : state.baseH;
+      lithoMesh.position.y = (state.baseMode !== 'none' && state.shape !== 'testcube') ? (curFloor + state.explodeY) : 0;
+      scene.add(lithoMesh);
+
+      if (brimMesh) {
+        scene.remove(brimMesh);
+        brimMesh.geometry.dispose();
+        brimMesh = null;
+      }
+      updateInnerBrimVisibility();
+      if (state.innerBrim && state.baseMode === 'none' && (state.shape === 'card' || state.shape === 'curved' || state.shape === 'wave')) {
+        const bg = buildInnerBrimGeometry();
+        if (bg) {
+          brimMesh = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6 }));
+          scene.add(brimMesh);
+        }
+      }
+
+      updateBaseTotalLabels();
+      rebuildBase();
+      rebuildBed();
+      updateBedStatus();
+
+      const tris = geo.index ? geo.index.count / 3 : geo.attributes.position.count / 3;
+      document.getElementById('statTris').textContent = `${Math.round(tris).toLocaleString('de-DE')} Dreiecke`;
+      document.getElementById('statSegs').textContent = `${segU}×${segV} Seg.`;
+      document.getElementById('btnExportBase').classList.toggle('hidden', state.baseMode === 'none' || state.shape === 'testcube');
+      updateAIPrompt();
+    }
+
+    function getLithoMaterial() {
+      if (state.lightMode === 'warm' || state.lightMode === 'cold') {
+        return new THREE.MeshBasicMaterial({ vertexColors: true });
+      }
+      return new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.55 });
+    }
+
+    // ---------- KI-PROMPT (DE / EN) ----------
+    function updateAIPrompt() {
+      const box = document.getElementById('aiPromptText');
+      if (!box) return;
+      const cw = Math.max(1, getContourLength(state.shape));
+      const ratio = (cw / Math.max(1, state.height)).toFixed(2);
+      const isClosed = (state.shape === 'cylinder' || state.shape === 'wave' || state.shape === 'heart');
+      if (state.promptLang === 'de') {
+        box.value = `Kontrastreiches Schwarz-Weiß-Foto für ein 3D-gedrucktes Lithophan, klares Studiolicht, starke Trennung von Licht und Schatten, sanfte Mitteltöne, scharfe Details, ruhiger Hintergrund, keine Textartefakte. Seitenverhältnis ${ratio}:1${isClosed ? ', nahtlos umlaufendes Panorama (linker und rechter Rand passen exakt zusammen)' : ''}.`;
+      } else {
+        box.value = `High-contrast black and white photo for a 3D printed lithophane, clean studio lighting, strong light and dark separation, smooth midtones, crisp details, no clutter. Aspect ratio ${ratio}:1${isClosed ? ', seamless wraparound panorama (left and right edges match seamlessly)' : ''}.`;
+      }
+    }
+
+    // ---------- STL EXPORT (Z-up) ----------
+    function exportMeshArrayToSTL(meshes, filename) {
+      let totalTris = 0;
+      const mats = meshes.map(m => {
+        m.updateMatrixWorld(true);
+        const mw = m.matrixWorld.clone();
+        mw.elements[13] = 0; // immer auf y = 0 (Druckbett) exportieren
+        return mw;
+      });
+      for (const m of meshes) {
+        const g = m.geometry;
+        totalTris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+      }
+      const buffer = new ArrayBuffer(84 + totalTris * 50);
+      const view = new DataView(buffer);
+      let off = 80;
+      view.setUint32(off, totalTris, true); off += 4;
+      const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+      const cb = new THREE.Vector3(), ab = new THREE.Vector3();
+
+      meshes.forEach((m, mi) => {
+        const g = m.geometry, pos = g.attributes.position, idx = g.index, mw = mats[mi];
+        const count = idx ? idx.count : pos.count;
+        for (let i = 0; i < count; i += 3) {
+          const a = idx ? idx.getX(i) : i;
+          const b = idx ? idx.getX(i + 1) : i + 1;
+          const c = idx ? idx.getX(i + 2) : i + 2;
+          vA.fromBufferAttribute(pos, a).applyMatrix4(mw);
+          vB.fromBufferAttribute(pos, b).applyMatrix4(mw);
+          vC.fromBufferAttribute(pos, c).applyMatrix4(mw);
+          // Y-up -> Z-up
+          const zA = new THREE.Vector3(vA.x, -vA.z, vA.y);
+          const zB = new THREE.Vector3(vB.x, -vB.z, vB.y);
+          const zC = new THREE.Vector3(vC.x, -vC.z, vC.y);
+          cb.subVectors(zC, zB); ab.subVectors(zA, zB); cb.cross(ab).normalize();
+          view.setFloat32(off, cb.x, true); off += 4;
+          view.setFloat32(off, cb.y, true); off += 4;
+          view.setFloat32(off, cb.z, true); off += 4;
+          for (const p of [zA, zB, zC]) {
+            view.setFloat32(off, p.x, true); off += 4;
+            view.setFloat32(off, p.y, true); off += 4;
+            view.setFloat32(off, p.z, true); off += 4;
+          }
+          view.setUint16(off, 0, true); off += 2;
+        }
+      });
+
+      const blob = new Blob([buffer], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast(`Exportiert: ${filename}`);
+    }
+
+    // ---------- THREE.JS SETUP ----------
+    function initThree() {
+      const container = document.getElementById('viewerContainer');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050811);
+      camera = new THREE.PerspectiveCamera(42, container.clientWidth / Math.max(1, container.clientHeight), 0.5, 2000);
+      camera.position.set(140, 125, 220);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      container.appendChild(renderer.domElement);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.target.set(0, 45, 0);
+
+      ambLight = new THREE.AmbientLight(0xffffff, 0.55);
+      dirLight = new THREE.DirectionalLight(0xfff1d6, 0.95);
+      dirLight.position.set(120, 180, 160);
+      backLight = new THREE.DirectionalLight(0xffcf7a, 0.55);
+      backLight.position.set(-100, 80, -140);
+      scene.add(ambLight, dirLight, backLight);
+
+      baseGroup = new THREE.Group();
+      bedGroup = new THREE.Group();
+      scene.add(baseGroup, bedGroup);
+
+      window.addEventListener('resize', () => {
+        if (!container.clientWidth || !container.clientHeight) return;
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+      });
+
+      const loop = () => {
+        requestAnimationFrame(loop);
+        controls.update();
+        renderer.render(scene, camera);
+      };
+      loop();
+    }
+
+    // ---------- UI BINDING ----------
+    function bindUI() {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+          document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+          btn.classList.add('active');
+          document.getElementById(btn.dataset.tab).classList.remove('hidden');
+        });
+      });
+
+      document.querySelectorAll('.light-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.light-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.lightMode = btn.dataset.light;
+          rebuildScene();
+        });
+      });
+
+      document.getElementById('btnResetCam').addEventListener('click', () => {
+        camera.position.set(140, 125, 220);
+        controls.target.set(0, state.height * 0.5, 0);
+        controls.update();
+      });
+
+      document.getElementById('btnLoadDemo').addEventListener('click', () => {
+        loadedImage = null;
+        generateDefaultLuminance();
+        rebuildScene();
+        showToast('Demobild geladen');
+      });
+
+      document.getElementById('imageInput').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            loadedImage = img;
+            extractImageLuminance(img);
+            const aspect = img.width / Math.max(1, img.height);
+            const isClosed = (state.shape === 'cylinder' || state.shape === 'wave' || state.shape === 'heart');
+            const innerW = Math.max(20, getContourLength(state.shape) - (isClosed ? 0 : state.border * 2));
+            const autoH = clamp(Math.round(innerW / aspect + state.border * 2), 40, 240);
+            state.height = autoH;
+            document.getElementById('paramHeight').value = autoH;
+            document.getElementById('valHeight').textContent = autoH;
+            rebuildScene();
+            showToast(`Bild geladen (${img.width}×${img.height}) – Höhe angepasst`);
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+
+      const bindRange = (id, key, valId, fmt = v => v, onChg = () => rebuildScene()) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('input', () => {
+          state[key] = parseFloat(el.value);
+          if (valId) document.getElementById(valId).textContent = fmt(state[key]);
+          onChg();
+        });
+      };
+
+      bindRange('paramZoom', 'zoom', 'valZoom', v => `${Math.round(v * 100)} %`);
+      bindRange('paramPanX', 'panX', 'valPanX', v => v.toFixed(2));
+      bindRange('paramPanY', 'panY', 'valPanY', v => v.toFixed(2));
+      document.getElementById('btnResetTransform').addEventListener('click', () => {
+        state.zoom = 1.0; state.panX = 0; state.panY = 0;
+        document.getElementById('paramZoom').value = 1;
+        document.getElementById('valZoom').textContent = '100 %';
+        document.getElementById('paramPanX').value = 0;
+        document.getElementById('valPanX').textContent = '0.00';
+        document.getElementById('paramPanY').value = 0;
+        document.getElementById('valPanY').textContent = '0.00';
+        rebuildScene();
+      });
+      bindRange('paramBgTone', 'bgTone', 'valBgTone', v => v.toFixed(2), () => { applyAdjustmentsToBuffer(); rebuildScene(); });
+      bindRange('paramContrast', 'contrast', 'valContrast', v => v.toFixed(2), () => { applyAdjustmentsToBuffer(); rebuildScene(); });
+      bindRange('paramGamma', 'gamma', 'valGamma', v => v.toFixed(2), () => { applyAdjustmentsToBuffer(); rebuildScene(); });
+
+      document.getElementById('paramInvert').addEventListener('change', (e) => {
+        state.invert = e.target.checked; applyAdjustmentsToBuffer(); rebuildScene();
+      });
+
+      document.querySelectorAll('[data-fit]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-fit]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.fitMode = btn.dataset.fit;
+          rebuildScene();
+        });
+      });
+
+      document.querySelectorAll('.shape-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.shape = btn.dataset.shape;
+          document.getElementById('rowArcAngle').classList.toggle('hidden', state.shape !== 'curved');
+          document.getElementById('lblWidth').textContent = (state.shape === 'cylinder' || state.shape === 'wave') ? 'Ø Durchmesser' : 'Breite';
+          document.getElementById('panelBase').classList.toggle('hidden', state.shape === 'testcube');
+          rebuildScene();
+        });
+      });
+
+      bindRange('paramWidth', 'width', 'valWidth');
+      bindRange('paramHeight', 'height', 'valHeight');
+      bindRange('paramArc', 'arcAngle', 'valArc');
+      bindRange('paramMinT', 'minT', 'valMinT', v => v.toFixed(1), () => {
+        if (state.minT > state.maxT - 0.2) {
+          state.maxT = clamp(state.minT + 0.2, 1.5, 5.0);
+          document.getElementById('paramMaxT').value = state.maxT;
+          document.getElementById('valMaxT').textContent = state.maxT.toFixed(1);
+        }
+        rebuildScene();
+      });
+      bindRange('paramMaxT', 'maxT', 'valMaxT', v => v.toFixed(1), () => {
+        if (state.maxT < state.minT + 0.2) {
+          state.minT = clamp(state.maxT - 0.2, 0.4, 2.5);
+          document.getElementById('paramMinT').value = state.minT;
+          document.getElementById('valMinT').textContent = state.minT.toFixed(1);
+        }
+        rebuildScene();
+      });
+      bindRange('paramBorder', 'border', 'valBorder', v => v.toFixed(1));
+      bindRange('paramRes', 'res', 'valRes', v => v === 1 ? 'Niedrig' : (v === 2 ? 'Mittel' : 'Hoch'));
+
+      document.querySelectorAll('[data-base]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-base]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.baseMode = btn.dataset.base;
+          document.getElementById('baseControlsWrap').classList.toggle('hidden', state.baseMode === 'none');
+          document.getElementById('rowFeetCount').classList.toggle('hidden', state.baseMode !== 'feet');
+          document.getElementById('rowBaseH').classList.toggle('hidden', state.baseMode === 'feet');
+          rebuildScene();
+        });
+      });
+
+      document.querySelectorAll('.feet-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.feet-btn').forEach(b => b.classList.remove('active', 'border-amber-500', 'bg-amber-500/20', 'text-amber-200'));
+          btn.classList.add('active', 'border-amber-500', 'bg-amber-500/20', 'text-amber-200');
+          state.feetCount = parseInt(btn.dataset.feet, 10);
+          rebuildScene();
+        });
+      });
+
+      bindRange('paramFootW', 'footWidth', 'valFootW');
+      bindRange('paramFootH', 'footH', 'valFootH', v => v.toFixed(1));
+      bindRange('paramBaseH', 'baseH', 'valBaseH', v => v.toFixed(1));
+      bindRange('paramClearance', 'clearance', 'valClearance', v => v.toFixed(2));
+      bindRange('paramRimT', 'rimT', 'valRimT', v => v.toFixed(1));
+      bindRange('paramSlotDepth', 'slotDepth', 'valSlotDepth', v => v.toFixed(1));
+      bindRange('paramInnerBrimW', 'innerBrimW', 'valInnerBrimW', v => v.toFixed(1));
+      bindRange('paramExplode', 'explodeY', 'valExplode', v => `${v} mm`, () => {
+        if (lithoMesh && state.baseMode !== 'none' && state.shape !== 'testcube') {
+          const curFloor = (state.baseMode === 'feet') ? state.footH : state.baseH;
+          lithoMesh.position.y = curFloor + state.explodeY;
+        }
+      });
+      document.getElementById('paramInnerBrim').addEventListener('change', (e) => {
+        state.innerBrim = e.target.checked;
+        document.getElementById('rowInnerBrimW').classList.toggle('hidden', !state.innerBrim);
+        rebuildScene();
+      });
+
+      document.getElementById('paramShowBed').addEventListener('change', (e) => {
+        state.showBed = e.target.checked; rebuildBed();
+      });
+      bindRange('paramBedW', 'bedW', 'valBedW', v => v, () => { rebuildBed(); updateBedStatus(); });
+      bindRange('paramBedD', 'bedD', 'valBedD', v => v, () => { rebuildBed(); updateBedStatus(); });
+      bindRange('paramBedH', 'bedH', 'valBedH', v => `${v} mm`, () => { updateBedStatus(); });
+
+      document.querySelectorAll('.lang-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.promptLang = btn.dataset.lang;
+          updateAIPrompt();
+        });
+      });
+
+      document.getElementById('btnCopyPrompt').addEventListener('click', () => {
+        const ta = document.getElementById('aiPromptText');
+        ta.select();
+        try { document.execCommand('copy'); showToast('Prompt kopiert'); }
+        catch { showToast('Kopieren fehlgeschlagen'); }
+      });
+
+      document.getElementById('btnExportLitho').addEventListener('click', () => {
+        if (!lithoMesh) return;
+        const list = [lithoMesh];
+        if (brimMesh) list.push(brimMesh);
+        exportMeshArrayToSTL(list, `lithophan_${state.shape}_${state.width}x${state.height}mm.stl`);
+      });
+
+      document.getElementById('btnExportBase').addEventListener('click', () => {
+        if (!baseGroup.children.length) return;
+        exportMeshArrayToSTL(baseGroup.children, `sockel_${state.shape}_${state.baseMode}_${state.width}mm.stl`);
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      if (typeof THREE === 'undefined' || !THREE.OrbitControls) {
+        showToast('Three.js konnte nicht geladen werden.');
+        return;
+      }
+      initThree();
+      bindUI();
+      generateDefaultLuminance();
+      rebuildScene();
+    });
+  </script>
+</body>
+</html>
