@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="author" content="Dr. Tobias Murthum" />
-  <title>Lithophan 3D Studio v2.8.3</title>
+  <title>Lithophan 3D Studio v2.8.5</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Inter Font -->
@@ -84,7 +84,7 @@
       <div class="min-w-0">
         <div class="flex items-center gap-1.5">
           <h1 class="text-sm sm:text-base font-bold truncate">Lithophan 3D Studio</h1>
-          <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">v2.8.3</span>
+          <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">v2.8.5</span>
         </div>
         <p id="bedStatusText" class="text-[11px] text-slate-400 truncate">Druckbett: 180 × 180 × 180 mm</p>
       </div>
@@ -436,7 +436,7 @@
 
       <!-- Urheber-Hinweis -->
       <div class="mt-auto p-3 border-t border-slate-800/80 text-center text-[11px] text-slate-500">
-        © 2026 Dr. Tobias Murthum · Lithophan 3D Studio v2.8.3
+        © 2026 Dr. Tobias Murthum · Lithophan 3D Studio v2.8.5
       </div>
     </aside>
   </main>
@@ -449,6 +449,7 @@
       'use strict';
 
       const STORAGE_KEY = 'lithoStudio.v1';
+      const LUT_SIZE = 1024;
 
       const DEFAULT_STATE = Object.freeze({
         shape: 'card',
@@ -507,6 +508,7 @@
       let rawLumData = null;
       let rawAlphaData = null;
       let lumData = null;
+      let toneLUT = null;
       let lastImageSize = null;
       let cachedBgTone = 1.0;
       let heightAuto = true;
@@ -544,6 +546,26 @@
         box.classList.remove('hidden');
         clearTimeout(showToast._t);
         showToast._t = setTimeout(() => box.classList.add('hidden'), 2600);
+      }
+
+      // ---------- 1024-STUFIGE LUT (KONTRAST -> GAMMA -> INVERT) ----------
+      function buildToneLUT() {
+        const lut = new Float32Array(LUT_SIZE);
+        const invGamma = 1 / Math.max(0.1, state.gamma);
+        for (let i = 0; i < LUT_SIZE; i++) {
+          let v = (i / (LUT_SIZE - 1) - 0.5) * state.contrast + 0.5;
+          v = clamp01(v);
+          v = Math.pow(v, invGamma);
+          if (state.invert) v = 1 - v;
+          lut[i] = clamp01(v);
+        }
+        toneLUT = lut;
+      }
+
+      function applyToneLUT(v) {
+        if (!toneLUT) buildToneLUT();
+        const idx = Math.round(clamp01(v) * (LUT_SIZE - 1));
+        return toneLUT[idx];
       }
 
       // ---------- VERSIONIERTER LOCALSTORAGE (VALIDIERT + 250ms DEBOUNCE) ----------
@@ -880,23 +902,16 @@
 
       function applyAdjustmentsToBuffer() {
         if (!rawLumData) return;
+        buildToneLUT();
         for (let i = 0; i < rawLumData.length; i++) {
           const a = rawAlphaData[i];
-          let v = rawLumData[i] * a + state.bgTone * (1 - a);
-          v = (v - 0.5) * state.contrast + 0.5;
-          v = clamp01(v);
-          v = Math.pow(v, 1 / Math.max(0.1, state.gamma));
-          if (state.invert) v = 1 - v;
-          lumData[i] = clamp01(v);
+          const v = rawLumData[i] * a + state.bgTone * (1 - a);
+          lumData[i] = applyToneLUT(v);
         }
       }
 
       function adjustedBgTone() {
-        let v = (state.bgTone - 0.5) * state.contrast + 0.5;
-        v = clamp01(v);
-        v = Math.pow(v, 1 / Math.max(0.1, state.gamma));
-        if (state.invert) v = 1 - v;
-        return clamp01(v);
+        return applyToneLUT(state.bgTone);
       }
 
       function inverseRotateUV(sx, sy, deg) {
@@ -976,7 +991,7 @@
         else colors.push(0.82, 0.84, 0.86);
       }
 
-      // ---------- HERZ-KONTUR (Signierte Fläche + Außen-Normalen) ----------
+      // ---------- HERZ-KONTUR (Signierte Fläche: negativ in XZ wie Zylinder & Welle) ----------
       function computeSignedHeartArea(pts) {
         let area2 = 0;
         for (let i = 0; i < pts.length; i++) {
@@ -1009,15 +1024,13 @@
         const scale = targetWidth / Math.max(1e-5, maxX - minX), midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2;
         pts = pts.map((p) => ({ x: (p.x - midX) * scale, z: (p.z - midZ) * scale }));
 
-        // Normiere Umlaufrichtung explizit über die signierte Fläche (positiv = CCW in XZ)
-        if (computeSignedHeartArea(pts) < 0) pts.reverse();
+        if (computeSignedHeartArea(pts) > 0) pts.reverse();
 
         const out = [];
         for (let i = 0; i < N; i++) {
           const prev = pts[(i - 1 + N) % N], next = pts[(i + 1) % N];
           const tx = next.x - prev.x, tz = next.z - prev.z, len = Math.hypot(tx, tz) || 1;
-          // Für CCW in (x, z) zeigt (tz, -tx) nach außen
-          out.push({ x: pts[i].x, z: pts[i].z, nx: tz / len, nz: -tx / len });
+          out.push({ x: pts[i].x, z: pts[i].z, nx: -tz / len, nz: tx / len });
         }
         cachedHeart = { key, pts: out };
         return out;
@@ -1242,7 +1255,7 @@
         return null;
       }
 
-      // ---------- LAMPENSCHIRM (Gezielte Strebenführung beim Herz) ----------
+      // ---------- LAMPENSCHIRM ----------
       function rayContourDistance(angle, shape, minDist = 0) {
         const dx = Math.cos(angle), dz = Math.sin(angle), samples = 512;
         let prev = getProfilePoint(0, shape), bestT = Infinity;
@@ -1260,19 +1273,19 @@
 
       function getLampSpokeAnchors(spokes, shape) {
         if (shape === 'heart') {
-          // Gezielt auf beide oberen Lappen und den unteren Bogen (vermeidet die Einbuchtung)
+          const heartMinRay = state.width * 0.10;
           if (spokes === 3) {
             return [
-              { angle: Math.atan2(-0.32, -0.95), minRay: 12 }, // links-oben
-              { angle: Math.atan2(-0.32, 0.95), minRay: 12 },  // rechts-oben
-              { angle: Math.PI / 2, minRay: 12 }              // unten-mitte
+              { angle: Math.atan2(-0.32, -0.95), minRay: heartMinRay },
+              { angle: Math.atan2(-0.32, 0.95), minRay: heartMinRay },
+              { angle: Math.PI / 2, minRay: heartMinRay }
             ];
           }
           return [
-            { angle: Math.atan2(-0.32, -0.95), minRay: 12 },
-            { angle: Math.atan2(-0.32, 0.95), minRay: 12 },
-            { angle: Math.atan2(0.78, -0.62), minRay: 12 },
-            { angle: Math.atan2(0.78, 0.62), minRay: 12 }
+            { angle: Math.atan2(-0.32, -0.95), minRay: heartMinRay },
+            { angle: Math.atan2(-0.32, 0.95), minRay: heartMinRay },
+            { angle: Math.atan2(0.78, -0.62), minRay: heartMinRay },
+            { angle: Math.atan2(0.78, 0.62), minRay: heartMinRay }
           ];
         }
         return getFootCenters(spokes, shape).map((u) => {
@@ -1313,8 +1326,7 @@
           let d = Infinity;
           for (let k = 0; k < 72; k++) {
             const a = (k / 72) * Math.PI * 2;
-            const minRay = (state.shape === 'heart') ? 12 : 0;
-            d = Math.min(d, rayContourDistance(a, state.shape, minRay));
+            d = Math.min(d, rayContourDistance(a, state.shape, 0));
           }
           cachedMinWall = { key: mwKey, dist: d };
         }
@@ -1333,7 +1345,8 @@
         const halfW = spokeWidth / 2;
         for (const anchor of anchors) {
           const angle = anchor.angle;
-          const angularHalf = halfW / Math.max(12, minWallDist);
+          const hitCenter = rayContourDistance(angle, state.shape, anchor.minRay);
+          const angularHalf = halfW / Math.max(12, hitCenter);
           const rStart = innerR + ringWall * 0.45, overlap = Math.max(0.7, state.minT * 0.6);
           const hitLeft = rayContourDistance(angle - angularHalf, state.shape, anchor.minRay);
           const hitRight = rayContourDistance(angle + angularHalf, state.shape, anchor.minRay);
@@ -1426,7 +1439,10 @@
         updateLampshadeOptionVisibility();
         curContourL = getContourLength(state.shape);
         const segU = state.res === 1 ? 100 : (state.res === 2 ? 160 : (state.res === 3 ? 240 : 320));
-        const segV = Math.max(40, Math.round(segU * (state.height / Math.max(40, curContourL))));
+        const rawSegV = Math.max(40, Math.round(segU * (state.height / Math.max(40, curContourL))));
+        const isOpenForm = (state.shape === 'card' || state.shape === 'curved');
+        const maxSegV = isOpenForm ? Math.min(segU, 220) : Math.round(segU * 1.35);
+        const segV = Math.min(rawSegV, maxSegV);
         if (lithoMesh) { scene.remove(lithoMesh); lithoMesh.geometry.dispose(); }
         let geo = state.shape === 'card' ? buildFlatGeometry(segU, segV) : (state.shape === 'testcube' ? buildTestCubeGeometry() : buildLanternGeometry(segU, segV, state.shape));
         lithoMesh = new THREE.Mesh(geo, getLithoMaterial());
