@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="author" content="Dr. Tobias Murthum" />
-  <title>Lithophan 3D Studio v2.8.0</title>
+  <title>Lithophan 3D Studio v2.8.3</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Inter Font -->
@@ -84,7 +84,7 @@
       <div class="min-w-0">
         <div class="flex items-center gap-1.5">
           <h1 class="text-sm sm:text-base font-bold truncate">Lithophan 3D Studio</h1>
-          <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">v2.8.0</span>
+          <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">v2.8.3</span>
         </div>
         <p id="bedStatusText" class="text-[11px] text-slate-400 truncate">Druckbett: 180 × 180 × 180 mm</p>
       </div>
@@ -375,7 +375,7 @@
         <div class="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
           <div class="flex items-center justify-between">
             <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">Druckbett-Vorschau</h2>
-            <button id="btnResetStorage" class="text-[11px] font-semibold text-slate-400 hover:text-amber-300">Speicher zurücksetzen</button>
+            <button id="btnResetStorage" class="text-[11px] font-semibold text-slate-400 hover:text-amber-300">Auf Standard zurücksetzen</button>
           </div>
           <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
             <input id="paramShowBed" type="checkbox" checked class="accent-amber-500 w-4 h-4" />
@@ -436,7 +436,7 @@
 
       <!-- Urheber-Hinweis -->
       <div class="mt-auto p-3 border-t border-slate-800/80 text-center text-[11px] text-slate-500">
-        © 2026 Dr. Tobias Murthum · Lithophan 3D Studio v2.8.0
+        © 2026 Dr. Tobias Murthum · Lithophan 3D Studio v2.8.3
       </div>
     </aside>
   </main>
@@ -450,8 +450,7 @@
 
       const STORAGE_KEY = 'lithoStudio.v1';
 
-      // ---------- GLOBAL STATE ----------
-      const state = {
+      const DEFAULT_STATE = Object.freeze({
         shape: 'card',
         width: 120,
         height: 90,
@@ -491,7 +490,9 @@
         promptCollage: false,
         collageCount: 3,
         collageThemes: ''
-      };
+      });
+
+      const state = Object.assign({}, DEFAULT_STATE);
 
       const PERSISTED_KEYS = [
         'shape', 'width', 'height', 'arcAngle', 'minT', 'maxT', 'border', 'res',
@@ -511,6 +512,7 @@
       let heightAuto = true;
       let rebuildQueued = false;
       let rebuildToken = 0;
+      let saveTimer = null;
 
       let scene = null;
       let camera = null;
@@ -544,8 +546,8 @@
         showToast._t = setTimeout(() => box.classList.add('hidden'), 2600);
       }
 
-      // ---------- VERSIONIERTER LOCALSTORAGE ----------
-      function saveSettingsToStorage() {
+      // ---------- VERSIONIERTER LOCALSTORAGE (VALIDIERT + 250ms DEBOUNCE) ----------
+      function writeSettingsNow() {
         try {
           const payload = { version: 1, heightAuto: Boolean(heightAuto), state: {} };
           for (const k of PERSISTED_KEYS) payload.state[k] = state[k];
@@ -553,6 +555,80 @@
         } catch (err) {
           // Ignoriere Quota-/Private-Mode-Fehler
         }
+      }
+
+      function saveSettingsToStorage() {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          saveTimer = null;
+          writeSettingsNow();
+        }, 250);
+      }
+
+      function flushSettingsSave() {
+        if (!saveTimer) return;
+        clearTimeout(saveTimer);
+        saveTimer = null;
+        writeSettingsNow();
+      }
+
+      function validateAndClampState() {
+        const validShapes = ['card', 'curved', 'cylinder', 'wave', 'heart', 'testcube'];
+        const validBases = ['none', 'solid', 'feet', 'lampshade'];
+        const validFits = ['cover', 'contain'];
+        const validLights = ['warm', 'cold', 'raw'];
+        const validLangs = ['de', 'en'];
+
+        if (!validShapes.includes(state.shape)) state.shape = DEFAULT_STATE.shape;
+        if (!validBases.includes(state.baseMode)) state.baseMode = DEFAULT_STATE.baseMode;
+        if (!validFits.includes(state.fitMode)) state.fitMode = DEFAULT_STATE.fitMode;
+        if (!validLights.includes(state.lightMode)) state.lightMode = DEFAULT_STATE.lightMode;
+        if (!validLangs.includes(state.promptLang)) state.promptLang = DEFAULT_STATE.promptLang;
+
+        const numOr = (v, fb) => (typeof v === 'number' && Number.isFinite(v)) ? v : fb;
+        const snappedWidth = Math.round(numOr(state.width, DEFAULT_STATE.width) / 2) * 2;
+        state.width = clamp(snappedWidth, 40, 240);
+        state.height = clamp(Math.round(numOr(state.height, DEFAULT_STATE.height)), 40, 240);
+        state.arcAngle = clamp(Math.round(numOr(state.arcAngle, DEFAULT_STATE.arcAngle)), 30, 180);
+        state.minT = clamp(numOr(state.minT, DEFAULT_STATE.minT), 0.4, 2.5);
+        state.maxT = clamp(numOr(state.maxT, DEFAULT_STATE.maxT), 1.5, 5.0);
+        if (state.minT > state.maxT - 0.2) state.maxT = clamp(state.minT + 0.2, 1.5, 5.0);
+        state.border = clamp(numOr(state.border, DEFAULT_STATE.border), 0, 10);
+        state.res = Math.round(clamp(numOr(state.res, DEFAULT_STATE.res), 1, 4));
+
+        const feetRounded = Math.round(numOr(state.feetCount, DEFAULT_STATE.feetCount));
+        state.feetCount = [2, 3, 4].includes(feetRounded) ? feetRounded : DEFAULT_STATE.feetCount;
+        state.footWidth = clamp(Math.round(numOr(state.footWidth, DEFAULT_STATE.footWidth)), 10, 60);
+        state.footH = clamp(numOr(state.footH, DEFAULT_STATE.footH), 4, 20);
+        state.baseH = clamp(numOr(state.baseH, DEFAULT_STATE.baseH), 4, 20);
+        state.clearance = clamp(numOr(state.clearance, DEFAULT_STATE.clearance), 0.1, 1.0);
+        state.rimT = clamp(numOr(state.rimT, DEFAULT_STATE.rimT), 1.5, 8.0);
+        state.slotDepth = clamp(numOr(state.slotDepth, DEFAULT_STATE.slotDepth), 2.0, 12.0);
+        state.lampHoleD = clamp(numOr(state.lampHoleD, DEFAULT_STATE.lampHoleD), 15, 70);
+        const spokesRounded = Math.round(numOr(state.lampSpokes, DEFAULT_STATE.lampSpokes));
+        state.lampSpokes = [3, 4].includes(spokesRounded) ? spokesRounded : DEFAULT_STATE.lampSpokes;
+        state.innerBrim = Boolean(state.innerBrim);
+        state.innerBrimW = clamp(numOr(state.innerBrimW, DEFAULT_STATE.innerBrimW), 1.0, 12.0);
+
+        const rotRounded = Math.round(numOr(state.imgRotation, 0));
+        state.imgRotation = [0, 90, 180, 270].includes(rotRounded) ? rotRounded : 0;
+        state.bgTone = clamp01(numOr(state.bgTone, DEFAULT_STATE.bgTone));
+        state.contrast = clamp(numOr(state.contrast, DEFAULT_STATE.contrast), 0.5, 2.5);
+        state.gamma = clamp(numOr(state.gamma, DEFAULT_STATE.gamma), 0.4, 2.2);
+        state.invert = Boolean(state.invert);
+
+        state.showBed = Boolean(state.showBed);
+        state.bedW = clamp(Math.round(numOr(state.bedW, DEFAULT_STATE.bedW)), 100, 350);
+        state.bedD = clamp(Math.round(numOr(state.bedD, DEFAULT_STATE.bedD)), 100, 350);
+        state.bedH = clamp(Math.round(numOr(state.bedH, DEFAULT_STATE.bedH)), 100, 400);
+
+        state.promptCollage = Boolean(state.promptCollage);
+        state.collageCount = Math.round(clamp(numOr(state.collageCount, DEFAULT_STATE.collageCount), 2, 5));
+
+        const isClosed = (state.shape === 'cylinder' || state.shape === 'wave' || state.shape === 'heart');
+        if (!isClosed && state.baseMode === 'lampshade') state.baseMode = 'solid';
+        const brimAllowed = (state.baseMode === 'none') && (state.shape === 'card' || state.shape === 'curved' || state.shape === 'wave');
+        if (!brimAllowed) state.innerBrim = false;
       }
 
       function loadSettingsFromStorage() {
@@ -563,16 +639,27 @@
           if (!parsed || parsed.version !== 1 || !parsed.state || typeof parsed.state !== 'object') return;
           const s = parsed.state;
           for (const k of PERSISTED_KEYS) {
-            if (Object.prototype.hasOwnProperty.call(s, k) && typeof s[k] === typeof state[k]) {
+            if (Object.prototype.hasOwnProperty.call(s, k) && typeof s[k] === typeof DEFAULT_STATE[k]) {
               state[k] = s[k];
             }
           }
           if (typeof parsed.heightAuto === 'boolean') heightAuto = parsed.heightAuto;
-          state.res = Math.round(clamp(state.res, 1, 4));
-          state.imgRotation = [0, 90, 180, 270].includes(state.imgRotation) ? state.imgRotation : 0;
+          validateAndClampState();
         } catch (err) {
           // Ignoriere defekten Speicherstand
         }
+      }
+
+      function setToggleGroupActive(selector, isActiveFn) {
+        document.querySelectorAll(selector).forEach((btn) => {
+          const on = isActiveFn(btn);
+          btn.classList.toggle('active', on);
+          btn.classList.toggle('border-amber-500', on);
+          btn.classList.toggle('bg-amber-500/20', on);
+          btn.classList.toggle('text-amber-200', on);
+          btn.classList.toggle('border-slate-700', !on);
+          btn.classList.toggle('bg-slate-950', !on);
+        });
       }
 
       function syncUIFromState() {
@@ -619,6 +706,7 @@
         const rowCol = document.getElementById('rowPromptCollage');
         if (rowCol) rowCol.classList.toggle('hidden', !state.promptCollage);
         setVal('paramCollageCount', state.collageCount); setText('valCollageCount', Math.round(state.collageCount));
+        setVal('paramCollageThemes', state.collageThemes);
 
         document.querySelectorAll('.shape-btn').forEach((b) => b.classList.toggle('active', b.dataset.shape === state.shape));
         document.getElementById('rowArcAngle').classList.toggle('hidden', state.shape !== 'curved');
@@ -629,18 +717,8 @@
         document.getElementById('rowFeetCount').classList.toggle('hidden', state.baseMode !== 'feet');
         document.getElementById('rowBaseH').classList.toggle('hidden', state.baseMode === 'feet');
 
-        document.querySelectorAll('.feet-btn').forEach((b) => {
-          const on = parseInt(b.dataset.feet, 10) === state.feetCount;
-          b.classList.toggle('active', on);
-          b.classList.toggle('border-amber-500', on); b.classList.toggle('bg-amber-500/20', on); b.classList.toggle('text-amber-200', on);
-          b.classList.toggle('border-slate-700', !on); b.classList.toggle('bg-slate-950', !on);
-        });
-        document.querySelectorAll('.spokes-btn').forEach((b) => {
-          const on = parseInt(b.dataset.spokes, 10) === state.lampSpokes;
-          b.classList.toggle('active', on);
-          b.classList.toggle('border-amber-500', on); b.classList.toggle('bg-amber-500/20', on); b.classList.toggle('text-amber-200', on);
-          b.classList.toggle('border-slate-700', !on); b.classList.toggle('bg-slate-950', !on);
-        });
+        setToggleGroupActive('.feet-btn', (b) => parseInt(b.dataset.feet, 10) === state.feetCount);
+        setToggleGroupActive('.spokes-btn', (b) => parseInt(b.dataset.spokes, 10) === state.lampSpokes);
         document.querySelectorAll('[data-rot]').forEach((b) => b.classList.toggle('active', (parseInt(b.dataset.rot, 10) || 0) === state.imgRotation));
         document.querySelectorAll('[data-fit]').forEach((b) => b.classList.toggle('active', b.dataset.fit === state.fitMode));
         document.querySelectorAll('.light-btn').forEach((b) => b.classList.toggle('active', b.dataset.light === state.lightMode));
@@ -696,7 +774,7 @@
         return [0.125, 0.375, 0.625, 0.875];
       }
 
-      function applyAutoHeight() {
+      function applyAutoHeight(persist = true) {
         if (!heightAuto || !lastImageSize) return false;
         if (state.shape !== 'card' && state.shape !== 'curved') return false;
         const rot = ((state.imgRotation % 360) + 360) % 360;
@@ -704,11 +782,13 @@
         const aspect = (swap ? lastImageSize.h : lastImageSize.w) / Math.max(1, swap ? lastImageSize.w : lastImageSize.h);
         const innerW = Math.max(20, getContourLength(state.shape) - state.border * 2);
         const autoH = clamp(Math.round(innerW / aspect + state.border * 2), 40, 240);
+        const changed = state.height !== autoH;
         state.height = autoH;
         const input = document.getElementById('paramHeight');
         const label = document.getElementById('valHeight');
         if (input) input.value = autoH;
         if (label) label.textContent = autoH;
+        if (persist && changed) saveSettingsToStorage();
         return true;
       }
 
@@ -776,22 +856,22 @@
         applyAdjustmentsToBuffer();
       }
 
-      function loadImageFileWithEXIF(file, onDone) {
+      function loadImageFileWithEXIF(file, onDone, onError) {
         if (typeof createImageBitmap === 'function') {
           createImageBitmap(file, { imageOrientation: 'from-image' })
-            .then((bitmap) => {
-              onDone(bitmap, () => bitmap.close());
-            })
-            .catch(() => loadImageFileFallback(file, onDone));
+            .then((bitmap) => onDone(bitmap, () => bitmap.close()))
+            .catch(() => loadImageFileFallback(file, onDone, onError));
         } else {
-          loadImageFileFallback(file, onDone);
+          loadImageFileFallback(file, onDone, onError);
         }
       }
 
-      function loadImageFileFallback(file, onDone) {
+      function loadImageFileFallback(file, onDone, onError) {
         const reader = new FileReader();
+        reader.onerror = () => onError && onError();
         reader.onload = (ev) => {
           const img = new Image();
+          img.onerror = () => onError && onError();
           img.onload = () => onDone(img, null);
           img.src = ev.target.result;
         };
@@ -828,8 +908,6 @@
         return { x: rx + 0.5, y: ry + 0.5 };
       }
 
-      // Drehungsgerechtes Pan: panX/panY werden in die sichtbare Ausgabewelt angewendet,
-      // bevor die inverse Rotation in Bildkoordinaten wechselt.
       function sampleLuminance(u, v) {
         if (!lumData) return 0.5;
         const rot = ((state.imgRotation % 360) + 360) % 360;
@@ -898,7 +976,17 @@
         else colors.push(0.82, 0.84, 0.86);
       }
 
-      // ---------- HERZ-KONTUR ----------
+      // ---------- HERZ-KONTUR (Signierte Fläche + Außen-Normalen) ----------
+      function computeSignedHeartArea(pts) {
+        let area2 = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const q = pts[(i + 1) % pts.length];
+          area2 += p.x * q.z - q.x * p.z;
+        }
+        return area2 * 0.5;
+      }
+
       function getSmoothedHeartContour(targetWidth) {
         const key = `${targetWidth.toFixed(1)}`;
         if (cachedHeart.key === key && cachedHeart.pts) return cachedHeart.pts;
@@ -919,12 +1007,17 @@
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
         for (const p of pts) { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z; }
         const scale = targetWidth / Math.max(1e-5, maxX - minX), midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2;
-        pts = pts.map((p) => ({ x: (p.x - midX) * scale, z: (p.z - midZ) * scale })).reverse();
+        pts = pts.map((p) => ({ x: (p.x - midX) * scale, z: (p.z - midZ) * scale }));
+
+        // Normiere Umlaufrichtung explizit über die signierte Fläche (positiv = CCW in XZ)
+        if (computeSignedHeartArea(pts) < 0) pts.reverse();
+
         const out = [];
         for (let i = 0; i < N; i++) {
           const prev = pts[(i - 1 + N) % N], next = pts[(i + 1) % N];
           const tx = next.x - prev.x, tz = next.z - prev.z, len = Math.hypot(tx, tz) || 1;
-          out.push({ x: pts[i].x, z: pts[i].z, nx: -tz / len, nz: tx / len });
+          // Für CCW in (x, z) zeigt (tz, -tx) nach außen
+          out.push({ x: pts[i].x, z: pts[i].z, nx: tz / len, nz: -tx / len });
         }
         cachedHeart = { key, pts: out };
         return out;
@@ -1149,8 +1242,8 @@
         return null;
       }
 
-      // ---------- LAMPENSCHIRM ----------
-      function rayContourDistance(angle, shape) {
+      // ---------- LAMPENSCHIRM (Gezielte Strebenführung beim Herz) ----------
+      function rayContourDistance(angle, shape, minDist = 0) {
         const dx = Math.cos(angle), dz = Math.sin(angle), samples = 512;
         let prev = getProfilePoint(0, shape), bestT = Infinity;
         for (let i = 1; i <= samples; i++) {
@@ -1158,11 +1251,35 @@
           const sx = cur.x - prev.x, sz = cur.z - prev.z, denom = dx * sz - dz * sx;
           if (Math.abs(denom) > 1e-6) {
             const s = (prev.x * sz - prev.z * sx) / denom, u = (prev.x * dz - prev.z * dx) / denom;
-            if (s > 0 && u >= 0 && u <= 1 && s < bestT) bestT = s;
+            if (s >= minDist && u >= 0 && u <= 1 && s < bestT) bestT = s;
           }
           prev = cur;
         }
         return Number.isFinite(bestT) ? bestT : (state.width / 2);
+      }
+
+      function getLampSpokeAnchors(spokes, shape) {
+        if (shape === 'heart') {
+          // Gezielt auf beide oberen Lappen und den unteren Bogen (vermeidet die Einbuchtung)
+          if (spokes === 3) {
+            return [
+              { angle: Math.atan2(-0.32, -0.95), minRay: 12 }, // links-oben
+              { angle: Math.atan2(-0.32, 0.95), minRay: 12 },  // rechts-oben
+              { angle: Math.PI / 2, minRay: 12 }              // unten-mitte
+            ];
+          }
+          return [
+            { angle: Math.atan2(-0.32, -0.95), minRay: 12 },
+            { angle: Math.atan2(-0.32, 0.95), minRay: 12 },
+            { angle: Math.atan2(0.78, -0.62), minRay: 12 },
+            { angle: Math.atan2(0.78, 0.62), minRay: 12 }
+          ];
+        }
+        return getFootCenters(spokes, shape).map((u) => {
+          const t = arcLengthUtoT(u, shape);
+          const p = getProfilePoint(t, shape);
+          return { angle: Math.atan2(p.z, p.x), minRay: 0 };
+        });
       }
 
       function buildSpokePrismGeometry(angle, rStart, rEndLeft, rEndRight, spokeHeight, spokeWidth) {
@@ -1194,7 +1311,11 @@
         const mwKey = `${state.shape}_${state.width.toFixed(1)}`;
         if (cachedMinWall.key !== mwKey) {
           let d = Infinity;
-          for (let k = 0; k < 72; k++) d = Math.min(d, rayContourDistance((k / 72) * Math.PI * 2, state.shape));
+          for (let k = 0; k < 72; k++) {
+            const a = (k / 72) * Math.PI * 2;
+            const minRay = (state.shape === 'heart') ? 12 : 0;
+            d = Math.min(d, rayContourDistance(a, state.shape, minRay));
+          }
           cachedMinWall = { key: mwKey, dist: d };
         }
         const minWallDist = Number.isFinite(cachedMinWall.dist) ? cachedMinWall.dist : (state.width / 2);
@@ -1208,12 +1329,14 @@
         const ringGeo = new THREE.ExtrudeGeometry(ringShape, { depth: ringHeight, bevelEnabled: false, curveSegments: 64 });
         ringGeo.rotateX(-Math.PI / 2); lampGroup.add(new THREE.Mesh(ringGeo, mat));
 
-        const centers = getFootCenters(state.lampSpokes, state.shape), halfW = spokeWidth / 2;
-        for (const u of centers) {
-          const t = arcLengthUtoT(u, state.shape), p = getProfilePoint(t, state.shape);
-          const angle = Math.atan2(p.z, p.x), angularHalf = halfW / Math.max(10, Math.hypot(p.x, p.z));
+        const anchors = getLampSpokeAnchors(state.lampSpokes, state.shape);
+        const halfW = spokeWidth / 2;
+        for (const anchor of anchors) {
+          const angle = anchor.angle;
+          const angularHalf = halfW / Math.max(12, minWallDist);
           const rStart = innerR + ringWall * 0.45, overlap = Math.max(0.7, state.minT * 0.6);
-          const hitLeft = rayContourDistance(angle - angularHalf, state.shape), hitRight = rayContourDistance(angle + angularHalf, state.shape);
+          const hitLeft = rayContourDistance(angle - angularHalf, state.shape, anchor.minRay);
+          const hitRight = rayContourDistance(angle + angularHalf, state.shape, anchor.minRay);
           lampGroup.add(new THREE.Mesh(buildSpokePrismGeometry(angle, rStart, Math.max(rStart + 0.5, hitLeft + overlap), Math.max(rStart + 0.5, hitRight + overlap), spokeHeight, spokeWidth), mat));
         }
         scene.add(lampGroup);
@@ -1225,6 +1348,7 @@
         if (!isClosed && state.baseMode === 'lampshade') {
           state.baseMode = 'solid';
           document.querySelectorAll('[data-base]').forEach((b) => b.classList.toggle('active', b.dataset.base === 'solid'));
+          saveSettingsToStorage();
         }
         const wrap = document.getElementById('lampControlsWrap'); if (wrap) wrap.classList.toggle('hidden', state.baseMode !== 'lampshade');
         const baseWrap = document.getElementById('baseControlsWrap'); if (baseWrap) baseWrap.classList.toggle('hidden', state.baseMode === 'none' || state.baseMode === 'lampshade');
@@ -1237,6 +1361,7 @@
           state.innerBrim = false;
           const cb = document.getElementById('paramInnerBrim'); if (cb) cb.checked = false;
           const rowW = document.getElementById('rowInnerBrimW'); if (rowW) rowW.classList.add('hidden');
+          saveSettingsToStorage();
         }
       }
 
@@ -1404,6 +1529,7 @@
           camera.aspect = container.clientWidth / container.clientHeight;
           camera.updateProjectionMatrix(); renderer.setSize(container.clientWidth, container.clientHeight);
         });
+        window.addEventListener('beforeunload', flushSettingsSave);
         const loop = () => { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); };
         loop();
       }
@@ -1424,27 +1550,33 @@
         });
         document.getElementById('btnLoadDemo').addEventListener('click', () => {
           generateDefaultLuminance();
-          const adjusted = applyAutoHeight();
+          const adjusted = applyAutoHeight(true);
           rebuildScene();
           showToast(`Demobild geladen${adjusted ? ' – Höhe angepasst' : ''}`);
         });
         document.getElementById('imageInput').addEventListener('change', (e) => {
-          const file = e.target.files && e.target.files[0]; if (!file) return;
-          loadImageFileWithEXIF(file, (src, cleanup) => {
-            try {
-              extractImageLuminance(src);
-              const adjusted = applyAutoHeight();
-              rebuildScene();
-              showToast(`Bild geladen (${src.width}×${src.height})${adjusted ? ' – Höhe angepasst' : ''}`);
-            } finally {
-              if (cleanup) cleanup();
-            }
-          });
+          const file = e.target.files && e.target.files[0];
+          e.target.value = '';
+          if (!file) return;
+          loadImageFileWithEXIF(
+            file,
+            (src, cleanup) => {
+              try {
+                extractImageLuminance(src);
+                const adjusted = applyAutoHeight(true);
+                rebuildScene();
+                showToast(`Bild geladen (${src.width}×${src.height})${adjusted ? ' – Höhe angepasst' : ''}`);
+              } finally {
+                if (cleanup) cleanup();
+              }
+            },
+            () => showToast('Bild konnte nicht geladen werden (ggf. Format wie HEIC nicht unterstützt).')
+          );
         });
         document.querySelectorAll('[data-rot]').forEach((btn) => btn.addEventListener('click', () => {
           document.querySelectorAll('[data-rot]').forEach((b) => b.classList.remove('active'));
           btn.classList.add('active'); state.imgRotation = parseInt(btn.dataset.rot, 10) || 0;
-          applyAutoHeight(); saveSettingsToStorage(); scheduleRebuild();
+          applyAutoHeight(true); saveSettingsToStorage(); scheduleRebuild();
         }));
         const bindRange = (id, key, valId, fmt = (v) => v, onChg = () => { saveSettingsToStorage(); scheduleRebuild(); }) => {
           const el = document.getElementById(id); if (!el) return;
@@ -1459,7 +1591,7 @@
           document.getElementById('paramZoom').value = 1; document.getElementById('valZoom').textContent = '100 %';
           document.getElementById('paramPanX').value = 0; document.getElementById('valPanX').textContent = '0.00';
           document.getElementById('paramPanY').value = 0; document.getElementById('valPanY').textContent = '0.00';
-          applyAutoHeight(); saveSettingsToStorage(); scheduleRebuild();
+          applyAutoHeight(true); saveSettingsToStorage(); scheduleRebuild();
         });
         bindRange('paramBgTone', 'bgTone', 'valBgTone', (v) => v.toFixed(2), () => { applyAdjustmentsToBuffer(); saveSettingsToStorage(); scheduleRebuild(); });
         bindRange('paramContrast', 'contrast', 'valContrast', (v) => v.toFixed(2), () => { applyAdjustmentsToBuffer(); saveSettingsToStorage(); scheduleRebuild(); });
@@ -1473,9 +1605,9 @@
           document.getElementById('rowArcAngle').classList.toggle('hidden', state.shape !== 'curved');
           document.getElementById('lblWidth').textContent = (state.shape === 'cylinder' || state.shape === 'wave') ? 'Ø Durchmesser' : 'Breite';
           document.getElementById('panelBase').classList.toggle('hidden', state.shape === 'testcube');
-          updateHeightAutoVisibility(); applyAutoHeight(); saveSettingsToStorage(); scheduleRebuild();
+          updateHeightAutoVisibility(); applyAutoHeight(true); saveSettingsToStorage(); scheduleRebuild();
         }));
-        bindRange('paramWidth', 'width', 'valWidth', (v) => Math.round(v), () => { applyAutoHeight(); saveSettingsToStorage(); scheduleRebuild(); });
+        bindRange('paramWidth', 'width', 'valWidth', (v) => Math.round(v), () => { applyAutoHeight(true); saveSettingsToStorage(); scheduleRebuild(); });
         const heightInput = document.getElementById('paramHeight');
         if (heightInput) {
           heightInput.addEventListener('input', () => {
@@ -1489,7 +1621,7 @@
         if (heightAutoCb) {
           heightAutoCb.addEventListener('change', (e) => {
             setHeightAutoUI(e.target.checked);
-            if (heightAuto) { applyAutoHeight(); scheduleRebuild(); }
+            if (heightAuto) { applyAutoHeight(true); scheduleRebuild(); }
           });
         }
         bindRange('paramArc', 'arcAngle', 'valArc');
@@ -1501,7 +1633,7 @@
           if (state.maxT < state.minT + 0.2) { state.minT = clamp(state.maxT - 0.2, 0.4, 2.5); document.getElementById('paramMinT').value = state.minT; document.getElementById('valMinT').textContent = state.minT.toFixed(1); }
           saveSettingsToStorage(); scheduleRebuild();
         });
-        bindRange('paramBorder', 'border', 'valBorder', (v) => v.toFixed(1), () => { applyAutoHeight(); saveSettingsToStorage(); scheduleRebuild(); });
+        bindRange('paramBorder', 'border', 'valBorder', (v) => v.toFixed(1), () => { applyAutoHeight(true); saveSettingsToStorage(); scheduleRebuild(); });
         bindRange('paramRes', 'res', 'valRes', (v) => { const r = Math.round(v); return r === 1 ? 'Schnell' : (r === 2 ? 'Normal' : (r === 3 ? 'Fein' : 'Extra fein')); }, () => { state.res = Math.round(state.res); saveSettingsToStorage(); scheduleRebuild(); });
         document.querySelectorAll('[data-base]').forEach((btn) => btn.addEventListener('click', () => {
           document.querySelectorAll('[data-base]').forEach((b) => b.classList.remove('active')); btn.classList.add('active'); state.baseMode = btn.dataset.base;
@@ -1509,12 +1641,14 @@
           document.getElementById('rowBaseH').classList.toggle('hidden', state.baseMode === 'feet'); saveSettingsToStorage(); scheduleRebuild();
         }));
         document.querySelectorAll('.feet-btn').forEach((btn) => btn.addEventListener('click', () => {
-          document.querySelectorAll('.feet-btn').forEach((b) => b.classList.remove('active', 'border-amber-500', 'bg-amber-500/20', 'text-amber-200'));
-          btn.classList.add('active', 'border-amber-500', 'bg-amber-500/20', 'text-amber-200'); state.feetCount = parseInt(btn.dataset.feet, 10); saveSettingsToStorage(); scheduleRebuild();
+          state.feetCount = parseInt(btn.dataset.feet, 10);
+          setToggleGroupActive('.feet-btn', (b) => parseInt(b.dataset.feet, 10) === state.feetCount);
+          saveSettingsToStorage(); scheduleRebuild();
         }));
         document.querySelectorAll('.spokes-btn').forEach((btn) => btn.addEventListener('click', () => {
-          document.querySelectorAll('.spokes-btn').forEach((b) => b.classList.remove('active', 'border-amber-500', 'bg-amber-500/20', 'text-amber-200'));
-          btn.classList.add('active', 'border-amber-500', 'bg-amber-500/20', 'text-amber-200'); state.lampSpokes = parseInt(btn.dataset.spokes, 10); saveSettingsToStorage(); scheduleRebuild();
+          state.lampSpokes = parseInt(btn.dataset.spokes, 10);
+          setToggleGroupActive('.spokes-btn', (b) => parseInt(b.dataset.spokes, 10) === state.lampSpokes);
+          saveSettingsToStorage(); scheduleRebuild();
         }));
         bindRange('paramLampHoleD', 'lampHoleD', 'valLampHoleD', (v) => `${v.toFixed(1)} mm`);
         bindRange('paramFootW', 'footWidth', 'valFootW'); bindRange('paramFootH', 'footH', 'valFootH', (v) => v.toFixed(1));
@@ -1534,8 +1668,18 @@
         bindRange('paramBedD', 'bedD', 'valBedD', (v) => v, () => { saveSettingsToStorage(); rebuildBed(); updateBedStatus(); });
         bindRange('paramBedH', 'bedH', 'valBedH', (v) => `${v} mm`, () => { saveSettingsToStorage(); updateBedStatus(); });
         document.getElementById('btnResetStorage').addEventListener('click', () => {
+          clearTimeout(saveTimer); saveTimer = null;
           try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
-          showToast('Gespeicherte Einstellungen gelöscht (Neuladen für Standard)');
+          Object.assign(state, DEFAULT_STATE);
+          heightAuto = true;
+          cachedHeart = { key: '', pts: null };
+          cachedArcTable = { key: '', table: null };
+          cachedMinWall = { key: '', dist: 0 };
+          syncUIFromState();
+          generateDefaultLuminance();
+          applyAutoHeight(false);
+          rebuildScene();
+          showToast('Standardwerte wiederhergestellt & Speicher geleert');
         });
         document.querySelectorAll('.lang-btn').forEach((btn) => btn.addEventListener('click', () => {
           document.querySelectorAll('.lang-btn').forEach((b) => b.classList.remove('active')); btn.classList.add('active'); state.promptLang = btn.dataset.lang; saveSettingsToStorage(); updateAIPrompt();
@@ -1573,7 +1717,7 @@
         bindUI();
         syncUIFromState();
         generateDefaultLuminance();
-        applyAutoHeight();
+        applyAutoHeight(false);
         rebuildScene();
       });
     })();
